@@ -13,17 +13,26 @@ func check(_ condition: Bool, _ message: String, file: String = #fileID, line: I
 }
 
 let tests: [(String, () -> Void)] = [
+    ("test_wallhaven_size_cap_stops_oversized_downloads", test_wallhaven_size_cap_stops_oversized_downloads), // first: sets the session stub
     // Visor
     ("test_applying_sets_one_image_everywhere", test_applying_sets_one_image_everywhere),
     ("test_pick_avoids_current", test_pick_avoids_current),
     ("test_images_filters_extensions", test_images_filters_extensions),
     ("test_next_in_order_wraps", test_next_in_order_wraps),
     ("test_current_image_reads_back", test_current_image_reads_back),
+    ("test_set_backs_up_once_and_restore_puts_it_back", test_set_backs_up_once_and_restore_puts_it_back),
     ("test_empty_folder_keeps_rotating", test_empty_folder_keeps_rotating),
     ("test_resume_keeps_saved_countdown", test_resume_keeps_saved_countdown),
     ("test_resume_changes_when_overdue", test_resume_changes_when_overdue),
     ("test_rotation_off_clears_countdown", test_rotation_off_clears_countdown),
     ("test_rotation_is_off_until_turned_on", test_rotation_is_off_until_turned_on),
+    ("test_wallhaven_search_url_is_guest_sfw", test_wallhaven_search_url_is_guest_sfw),
+    ("test_wallhaven_decodes_search_page", test_wallhaven_decodes_search_page),
+    ("test_wallhaven_destination_rejects_untrusted", test_wallhaven_destination_rejects_untrusted),
+    ("test_wallhaven_off_by_default_makes_no_requests", test_wallhaven_off_by_default_makes_no_requests),
+    ("test_wallhaven_discard_preview_deletes_its_files", test_wallhaven_discard_preview_deletes_its_files),
+    ("test_wallhaven_session_keeps_no_identifiers", test_wallhaven_session_keeps_no_identifiers),
+    ("test_wallhaven_refuses_redirects_off_wallhaven", test_wallhaven_refuses_redirects_off_wallhaven),
     // Jetpack
     ("test_fixed1616", test_fixed1616),
     ("test_payload_layout", test_payload_layout),
@@ -32,6 +41,7 @@ let tests: [(String, () -> Void)] = [
     ("test_clamp_and_prediction", test_clamp_and_prediction),
     ("test_never_restores_shortcuts_it_did_not_turn_off", test_never_restores_shortcuts_it_did_not_turn_off),
     ("test_restores_shortcuts_it_turned_off_once", test_restores_shortcuts_it_turned_off_once),
+    ("test_leaves_shortcuts_the_user_turned_off", test_leaves_shortcuts_the_user_turned_off),
     ("test_swipe_end_without_motion_stops_tracking", test_swipe_end_without_motion_stops_tracking),
 ]
 

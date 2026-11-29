@@ -40,3 +40,18 @@ func test_swipe_end_without_motion_stops_tracking() {
     _ = swipeCallback(proxy, .null, dock(.ended, motion: 0), nil)
     check(!swipeTracking, "its end stops tracking even without the motion field")
 }
+
+// Shortcuts the user already turned off must stay off after Jetpack quits.
+func test_leaves_shortcuts_the_user_turned_off() {
+    UserDefaults.standard.set(false, forKey: "jetpack.systemShortcutsTurnedOff")
+    var calls: [Bool] = []
+    let jetpack = Jetpack(setShortcutsOff: { calls.append($0) }, shortcutsOn: { false })
+    jetpack.setSystemShortcutsOff(true)
+    jetpack.stop()
+    check(calls.isEmpty, "never touches shortcuts that were already off, got \(calls)")
+
+    let live = Jetpack(setShortcutsOff: { calls.append($0) }, shortcutsOn: { true })
+    live.setSystemShortcutsOff(true)
+    live.stop()
+    check(calls == [true, false], "turns live ones off, then back on at quit, got \(calls)")
+}

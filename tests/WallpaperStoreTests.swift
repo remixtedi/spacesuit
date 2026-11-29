@@ -68,3 +68,28 @@ func test_current_image_reads_back() {
     check(WallpaperStore.currentImage(in: store) == image, "reads back the image it wrote")
     check(WallpaperStore.currentImage(in: [:]) == nil, "empty store has no image")
 }
+
+// The backup is the user's own per-display and per-Space setup: taken once, before the
+// first write, and put back whole by restore(). Temp files only, never the real store.
+func test_set_backs_up_once_and_restore_puts_it_back() {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("Index.plist"), backup = dir.appendingPathComponent("backup.plist")
+    let original = try! PropertyListSerialization.data(
+        fromPropertyList: ["Spaces": ["SPACE-ID": ["Default": "mine"]]], format: .binary, options: 0)
+    try! original.write(to: file)
+
+    let a = URL(fileURLWithPath: "/a.jpg"), b = URL(fileURLWithPath: "/b.jpg")
+    do {
+        try WallpaperStore.set(a, file: file, backup: backup, restart: false)
+        try WallpaperStore.set(b, file: file, backup: backup, restart: false)
+    } catch { check(false, "set failed: \(error)") }
+    check((try? Data(contentsOf: backup)) == original, "backup holds the setup from before the first change")
+    check(WallpaperStore.currentImage(in: (try? WallpaperStore.readStore(file)) ?? [:]) == b, "file shows the last image")
+
+    do { try WallpaperStore.restore(file: file, backup: backup, restart: false) }
+    catch { check(false, "restore failed: \(error)") }
+    check((try? Data(contentsOf: file)) == original, "restore puts the original back")
+    check(!FileManager.default.fileExists(atPath: backup.path), "backup used up, so the next set() takes a fresh one")
+}

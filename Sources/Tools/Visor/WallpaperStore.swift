@@ -86,7 +86,7 @@ enum WallpaperStore {
         (try? readStore()).flatMap { currentImage(in: $0) }
     }
 
-    static func readStore() throws -> [String: Any] {
+    static func readStore(_ file: URL = Self.file) throws -> [String: Any] {
         let data = try Data(contentsOf: file)
         guard let store = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
             throw StoreError(errorDescription: "Unexpected format in \(file.path)")
@@ -94,24 +94,24 @@ enum WallpaperStore {
         return store
     }
 
-    /// Shows `image` on every Space and display.
-    static func set(_ image: URL) throws {
+    /// Shows `image` on every Space and display. Tests pass temp files and `restart: false`.
+    static func set(_ image: URL, file: URL = Self.file, backup: URL = Self.backup, restart: Bool = true) throws {
         // applying() drops per-display and per-Space pictures; keep the user's own setup once.
         if !FileManager.default.fileExists(atPath: backup.path) {
             try FileManager.default.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: file, to: backup)
         }
-        let store = try readStore()
+        let store = try readStore(file)
         let updated = try PropertyListSerialization.data(
             fromPropertyList: try applying(image, to: store), format: .binary, options: 0)
         try updated.write(to: file, options: .atomic)
-        try restartAgent()
+        if restart { try restartAgent() }
     }
 
     /// Moves the backup back over the settings file. The next set() takes a fresh backup.
-    static func restore() throws {
+    static func restore(file: URL = Self.file, backup: URL = Self.backup, restart: Bool = true) throws {
         _ = try FileManager.default.replaceItemAt(file, withItemAt: backup)
-        try restartAgent()
+        if restart { try restartAgent() }
     }
 
     // WallpaperAgent doesn't notice the file change; restarting it (launchd relaunches it) does.

@@ -28,6 +28,7 @@ Shows which desktop you're on and switches between them with no slide. Pick keyb
 ### Visor
 
 Shows the current wallpaper, picks the next one from a folder on a timer, and puts it on every Space and display.
+It can also search safe-for-work pictures on [wallhaven.cc](https://wallhaven.cc) and save them to that folder.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/visor-dark.png">
@@ -65,6 +66,10 @@ build: after each rebuild the switch in Accessibility still looks on but no long
   all Spaces, then restarts `WallpaperAgent`. The format is undocumented, so a macOS update may break it.
   Visor is off until you turn it on. Before its first change it copies that file to
   `~/Library/Application Support/Spacesuit/`; **Restore** on the Visor page puts your old pictures back.
+- **Wallhaven downloads** are the only part of Spacesuit that uses the network, and they are off until you
+  turn them on and accept wallhaven.cc's terms. Requests go only to wallhaven.cc over HTTPS, as a guest
+  with no API key, cookies or cache. Previews are kept in a temporary folder and deleted when you close
+  them, turn the feature off, or quit; a picture reaches your wallpapers folder only when you press Download.
 
 ## Shipping a build to other people
 

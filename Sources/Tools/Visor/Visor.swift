@@ -27,6 +27,16 @@ final class Visor {
     var folder: URL {
         didSet { defaults.set(folder.path, forKey: "visor.folder") }
     }
+    /// wallhaven.cc search and downloads. Turning it off also deletes the cached previews.
+    var wallhaven: Bool {
+        didSet {
+            defaults.set(wallhaven, forKey: Wallhaven.enabledKey)
+            if !wallhaven {
+                Wallhaven.cancelAll()
+                try? FileManager.default.removeItem(at: Wallhaven.cache)
+            }
+        }
+    }
 
     private(set) var current: URL?
     private(set) var nextChange: Date?
@@ -43,6 +53,8 @@ final class Visor {
         rotating = defaults.object(forKey: "visor.rotating") as? Bool ?? false
         interval = defaults.object(forKey: "visor.interval") as? TimeInterval ?? 30 * 60
         shuffle = defaults.bool(forKey: "visor.shuffle")
+        // Off until the user agrees to wallhaven.cc's terms.
+        wallhaven = defaults.bool(forKey: Wallhaven.enabledKey)
         folder = defaults.string(forKey: "visor.folder").map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? Self.defaultFolder
         current = WallpaperStore.currentImage()

@@ -21,6 +21,12 @@ struct SpacesuitApp: App {
         .defaultSize(width: 960, height: 640)
         // Menu bar apps open quietly; without the icon there is no other way in.
         .defaultLaunchBehavior(showInMenuBar ? .suppressed : .presented)
+
+        Window("Wallhaven", id: WallhavenBrowser.windowID) {
+            WallhavenBrowser().environment(delegate.state)
+        }
+        .defaultSize(width: 980, height: 720)
+        .defaultLaunchBehavior(.suppressed)
     }
 }
 
@@ -33,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Renders only: never takes the keys, changes system shortcuts or the wallpaper.
         Snapshot.run(state)
         #else
+        // Previews left by a crash or a quit with a preview open.
+        try? FileManager.default.removeItem(at: Wallhaven.cache)
         state.jetpack.start()
         state.visor.start()
         #endif
@@ -43,6 +51,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         state.jetpack.stop()
+        #if !SNAPSHOT
+        try? FileManager.default.removeItem(at: Wallhaven.cache)
+        #endif
+    }
+
+    // The user may have added or deleted pictures in Finder meanwhile.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        state.folderChanges += 1
     }
 
     // Opening Spacesuit again from Finder or Spotlight shows settings.
@@ -63,6 +79,9 @@ final class AppState {
     var pane: Pane = .jetpack
     /// The setting a search result points at; the pane scrolls to it and tints it briefly.
     var highlight: String?
+    /// Bumped when the wallpapers folder may have changed (a download, or coming back from
+    /// Finder), so views that check files on disk check again.
+    var folderChanges = 0
 
     var appearance: String = UserDefaults.standard.string(forKey: "appearance") ?? "auto" {
         didSet { UserDefaults.standard.set(appearance, forKey: "appearance"); applyAppearance() }

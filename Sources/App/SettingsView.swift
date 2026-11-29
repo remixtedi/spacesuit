@@ -272,6 +272,8 @@ enum SearchIndex {
         SearchItem(title: "Wallpapers folder", location: "Visor › Rotation", pane: .visor),
         SearchItem(title: "Change picture every", location: "Visor › Rotation", pane: .visor, keywords: "interval minutes"),
         SearchItem(title: "Shuffle order", location: "Visor › Rotation", pane: .visor, keywords: "random"),
+        SearchItem(title: "Wallhaven downloads", location: "Visor › Download from Wallhaven", pane: .visor,
+                   keywords: "download search online internet images pictures"),
         SearchItem(title: "Open at login", location: "General › App", pane: .general, keywords: "startup launch"),
         SearchItem(title: "Show in menu bar", location: "General › App", pane: .general, keywords: "icon"),
         SearchItem(title: "Appearance", location: "General › App", pane: .general, keywords: "dark light mode theme"),
