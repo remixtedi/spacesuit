@@ -34,6 +34,31 @@ func test_applying_sets_one_image_everywhere() {
     check(PropertyListSerialization.propertyList(result, isValidFor: .binary), "result is a valid plist")
 }
 
+// A fresh macOS install stores "linked" with one "Linked" entry. WallpaperAgent rejects an
+// "individual" entry without "Idle" and resets to the default wallpaper.
+func test_applying_converts_linked_store() {
+    let image = URL(fileURLWithPath: "/Users/me/Pictures/Wallpapers/a.jpg")
+    let linked: [String: Any] = ["Content": ["Choices": [["Provider": "default"]]]]
+    let store: [String: Any] = [
+        "AllSpacesAndDisplays": ["Type": "linked", "Linked": linked],
+        "SystemDefault": ["Type": "linked", "Linked": linked],
+    ]
+    for (name, input) in [("linked", store), ("empty", [String: Any]())] {
+        let result = try! WallpaperStore.applying(image, to: input)
+        for key in ["AllSpacesAndDisplays", "SystemDefault"] {
+            let entry = result[key] as? [String: Any] ?? [:]
+            check(entry["Idle"] != nil, "\(name) \(key) has a screen saver (Idle) entry")
+            check(entry["Linked"] == nil, "\(name) \(key) drops Linked")
+            check(imageURL(in: result, key) == image.absoluteString, "\(name) \(key) points at the image")
+        }
+        check(PropertyListSerialization.propertyList(result, isValidFor: .binary), "\(name) result is a valid plist")
+    }
+    let result = try! WallpaperStore.applying(image, to: store)
+    let idle = (result["AllSpacesAndDisplays"] as? [String: Any])?["Idle"] as? [String: Any]
+    let provider = ((idle?["Content"] as? [String: Any])?["Choices"] as? [[String: Any]])?.first?["Provider"] as? String
+    check(provider == "default", "linked choice becomes the screen saver")
+}
+
 func test_pick_avoids_current() {
     let a = URL(fileURLWithPath: "/a.jpg"), b = URL(fileURLWithPath: "/b.jpg")
     for _ in 0..<50 { check(WallpaperStore.pick(from: [a, b], excluding: a) == b, "never repeats current") }

@@ -37,9 +37,24 @@ enum WallpaperStore {
             "LastSet": now,
             "LastUse": now,
         ]
+        // macOS's own "nothing chosen" screen saver, as written on a fresh install.
+        let defaultIdle: [String: Any] = [
+            "Content": [
+                "Choices": [["Configuration": Data(), "Files": [Any](), "Provider": "default"]],
+                "EncodedOptionValues": "$null",
+                "Shuffle": "$null",
+            ] as [String: Any],
+            "LastSet": now,
+            "LastUse": now,
+        ]
         var result = store
         for key in ["AllSpacesAndDisplays", "SystemDefault"] {
             var entry = store[key] as? [String: Any] ?? [:]
+            // "linked" (fresh installs) keeps one "Linked" entry for desktop and screen saver.
+            // "individual" needs an "Idle" entry, or WallpaperAgent rejects the whole file and
+            // falls back to the default wallpaper. Keep the linked choice as the screen saver.
+            let linked = entry.removeValue(forKey: "Linked")
+            if entry["Idle"] == nil { entry["Idle"] = linked ?? defaultIdle }
             entry["Type"] = "individual"
             entry["Desktop"] = desktop
             result[key] = entry
