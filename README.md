@@ -9,6 +9,31 @@ A free, open-source macOS menu bar app with small tools that change how macOS be
 
 Each tool has its own page in the settings window and a switch in the menu bar.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/menu-dark.png">
+    <img src="assets/screenshots/menu-light.png" width="560" alt="Spacesuit menu bar dropdown with Jetpack and Visor switches, Next Wallpaper, and Settings">
+  </picture>
+</p>
+
+### Jetpack
+
+Shows which desktop you're on and switches between them with no slide. Pick keyboard, swipe, or both.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/jetpack-dark.png">
+  <img src="assets/screenshots/jetpack-light.png" alt="Jetpack settings page: current desktop strip, keyboard and three-finger swipe switches, and behavior options">
+</picture>
+
+### Visor
+
+Shows the current wallpaper, picks the next one from a folder on a timer, and puts it on every Space and display.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/visor-dark.png">
+  <img src="assets/screenshots/visor-light.png" alt="Visor settings page: now-showing wallpaper preview, Next Wallpaper button, folder, interval, and shuffle options">
+</picture>
+
 ## Requirements
 
 - macOS 26 or newer (Jetpack's switching needs 26.6+)
@@ -60,6 +85,7 @@ xcrun stapler staple build/Spacesuit.app
 Sources/App/        SwiftUI: menu bar, settings window, panes, theme
 Sources/Tools/      tool logic, no UI (compiled into the tests too)
 tests/              plain-assert tests, run by scripts/build.sh --test
+assets/screenshots/ README images, exported from the Paper design file
 ```
 
 ## Contributing
