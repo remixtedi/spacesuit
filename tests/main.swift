@@ -16,6 +16,7 @@ let tests: [(String, () -> Void)] = [
     ("test_wallhaven_size_cap_stops_oversized_downloads", test_wallhaven_size_cap_stops_oversized_downloads), // first: sets the session stub
     // Visor
     ("test_applying_sets_one_image_everywhere", test_applying_sets_one_image_everywhere),
+    ("test_applying_converts_linked_store", test_applying_converts_linked_store),
     ("test_pick_avoids_current", test_pick_avoids_current),
     ("test_images_filters_extensions", test_images_filters_extensions),
     ("test_next_in_order_wraps", test_next_in_order_wraps),
