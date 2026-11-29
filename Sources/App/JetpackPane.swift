@@ -87,9 +87,11 @@ private struct DesktopStripView: View {
                             .foregroundStyle(current ? Theme.textPrimary : Theme.textSecondary)
                             .lineLimit(1)
                     }
-                    .frame(maxWidth: .infinity)
+                    // Screen-shaped (16:10 at 46 high), shrinking only when many desktops share the row.
+                    .frame(maxWidth: 74)
                 }
             }
+            .frame(maxWidth: .infinity)
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 16, trailing: 16))
         .background(RoundedRectangle(cornerRadius: 12).fill(Theme.cardBackground))
