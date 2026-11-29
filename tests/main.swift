@@ -1,0 +1,44 @@
+import Foundation
+
+// Test runner: plain asserts, no framework. Built by `scripts/build.sh --test`
+// together with Sources/Tools (the UI-free tool logic).
+
+var failures = 0
+
+func check(_ condition: Bool, _ message: String, file: String = #fileID, line: Int = #line) {
+    if !condition {
+        failures += 1
+        print("FAIL \(file):\(line): \(message)")
+    }
+}
+
+let tests: [(String, () -> Void)] = [
+    // Visor
+    ("test_applying_sets_one_image_everywhere", test_applying_sets_one_image_everywhere),
+    ("test_pick_avoids_current", test_pick_avoids_current),
+    ("test_images_filters_extensions", test_images_filters_extensions),
+    ("test_next_in_order_wraps", test_next_in_order_wraps),
+    ("test_current_image_reads_back", test_current_image_reads_back),
+    ("test_empty_folder_keeps_rotating", test_empty_folder_keeps_rotating),
+    ("test_resume_keeps_saved_countdown", test_resume_keeps_saved_countdown),
+    ("test_resume_changes_when_overdue", test_resume_changes_when_overdue),
+    ("test_rotation_off_clears_countdown", test_rotation_off_clears_countdown),
+    ("test_rotation_is_off_until_turned_on", test_rotation_is_off_until_turned_on),
+    // Jetpack
+    ("test_fixed1616", test_fixed1616),
+    ("test_payload_layout", test_payload_layout),
+    ("test_augment_header", test_augment_header),
+    ("test_postedSign_naturalOff", test_postedSign_naturalOff),
+    ("test_clamp_and_prediction", test_clamp_and_prediction),
+    ("test_never_restores_shortcuts_it_did_not_turn_off", test_never_restores_shortcuts_it_did_not_turn_off),
+    ("test_restores_shortcuts_it_turned_off_once", test_restores_shortcuts_it_turned_off_once),
+    ("test_swipe_end_without_motion_stops_tracking", test_swipe_end_without_motion_stops_tracking),
+]
+
+for (name, run) in tests {
+    let before = failures
+    run()
+    print(failures == before ? "ok   \(name)" : "FAIL \(name)")
+}
+print(failures == 0 ? "all tests passed" : "\(failures) check(s) failed")
+exit(failures == 0 ? 0 : 1)

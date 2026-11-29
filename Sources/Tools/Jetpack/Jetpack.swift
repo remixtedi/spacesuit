@@ -1,0 +1,275 @@
+import Carbon.HIToolbox
+import Cocoa
+import Observation
+
+// Jetpack inside Spacesuit: Ctrl+Left/Right hotkey and 3-finger swipe, both
+// feeding switchSpace(right:). Ported from noswoosh (see NOTICE). Each part follows
+// a setting and can be turned off without a restart.
+
+@Observable
+final class Jetpack {
+    private let defaults = UserDefaults.standard
+
+    var enabled: Bool { didSet { save(enabled, "jetpack.enabled"); apply() } }
+    var keyboard: Bool { didSet { save(keyboard, "jetpack.keyboard"); apply() } }
+    var swipe: Bool { didSet { save(swipe, "jetpack.swipe"); apply() } }
+    var stayOnEmptyDesktops: Bool { didSet { save(stayOnEmptyDesktops, "jetpack.stayOnEmpty"); apply() } }
+    var turnOffSystemShortcuts: Bool { didSet { save(turnOffSystemShortcuts, "jetpack.systemShortcutsOff"); apply() } }
+
+    /// Accessibility permission, re-checked every 2 s so a grant or a removal shows up.
+    private(set) var trusted = AXIsProcessTrusted()
+    /// Permission was granted after launch. macOS checks it once at process start,
+    /// so the swipe tap only works after a restart.
+    private(set) var needsRestart = false
+    private(set) var desktops: DesktopStrip?
+
+    /// On and able to work.
+    var running: Bool { enabled && trusted && !needsRestart }
+
+    private var hotKeyRefs: [EventHotKeyRef] = []
+    private var hotKeyHandlerInstalled = false
+    private var systemShortcutsOff = UserDefaults.standard.bool(forKey: "jetpack.systemShortcutsTurnedOff")
+    private let applySystemShortcutsOff: (Bool) -> Void
+    private var trustTimer: Timer?
+    private var prompted = false
+
+    /// `setShortcutsOff` changes macOS's own Ctrl+arrow shortcuts; tests pass a fake.
+    init(setShortcutsOff: @escaping (Bool) -> Void = { setCtrlArrowShortcuts(enabled: !$0) }) {
+        applySystemShortcutsOff = setShortcutsOff
+        func bool(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+        enabled = bool("jetpack.enabled")
+        keyboard = bool("jetpack.keyboard")
+        swipe = bool("jetpack.swipe")
+        stayOnEmptyDesktops = bool("jetpack.stayOnEmpty")
+        turnOffSystemShortcuts = bool("jetpack.systemShortcutsOff")
+    }
+
+    func start() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.activeSpaceChanged() }
+        trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkTrust() }
+        refreshDesktops()
+        // The live state may not match the saved flag (a crash, then a new login), so
+        // give the keys back first; apply() turns them off again if it should.
+        setSystemShortcutsOff(false)
+        apply()
+    }
+
+    /// Gives the keys back to macOS when Spacesuit quits.
+    func stop() {
+        setSystemShortcutsOff(false)
+    }
+
+    // MARK: - Applying settings
+
+    private func apply() {
+        let on = enabled && trusted && !needsRestart
+        setHotKeys(on && keyboard)
+        setSwipe(on && swipe)
+        // Only while our hotkey can take over; otherwise Ctrl+arrow would do nothing.
+        setSystemShortcutsOff(on && keyboard && turnOffSystemShortcuts)
+        if enabled && !trusted && !prompted {
+            // Adds Spacesuit to the Accessibility list and shows the system prompt, once per launch.
+            prompted = true
+            let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+            _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
+        }
+    }
+
+    private func save(_ value: Bool, _ key: String) { defaults.set(value, forKey: key) }
+
+    // Remembered across launches so we only ever turn back on what we turned off,
+    // never shortcuts the user disabled.
+    private func setSystemShortcutsOff(_ off: Bool) {
+        guard systemShortcutsOff != off else { return }
+        systemShortcutsOff = off
+        defaults.set(off, forKey: "jetpack.systemShortcutsTurnedOff")
+        applySystemShortcutsOff(off)
+    }
+
+    // MARK: - Accessibility
+
+    private func checkTrust() {
+        let now = AXIsProcessTrusted()
+        guard now != trusted else { return }
+        trusted = now
+        // Granted: the swipe tap needs a fresh process. Removed: apply() turns
+        // everything off and gives Ctrl+arrow back to macOS, so the keys never go dead.
+        if now { needsRestart = true }
+        apply()
+    }
+
+    static func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    // MARK: - Empty-desktop yank guard
+
+    // Landing on a Space with no normal windows makes macOS activate some other app.
+    // If that app's window is on another Space, the Dock follows it there ~400 ms
+    // later and you are pulled off the Space you chose. Taking activation ourselves
+    // the moment we land on an empty Space stops it: we have no windows on it, so
+    // there is nothing to follow. Needs activation policy .accessory.
+    private func activeSpaceChanged() {
+        refreshDesktops()
+        if running && stayOnEmptyDesktops && !spaceHasWindows(activeSpaceID()) {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    func refreshDesktops() {
+        desktops = desktopStrip()
+    }
+
+    // MARK: - Ctrl+Left / Ctrl+Right hotkey
+
+    // Carbon hotkeys: macOS delivers only these two key combinations to us.
+    private func setHotKeys(_ on: Bool) {
+        if !on {
+            hotKeyRefs.forEach { UnregisterEventHotKey($0) }
+            hotKeyRefs = []
+            return
+        }
+        guard hotKeyRefs.isEmpty else { return }
+        if !hotKeyHandlerInstalled {
+            hotKeyHandlerInstalled = true
+            var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
+                                          eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ -> OSStatus in
+                var hotKeyID = EventHotKeyID()
+                GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                  EventParamType(typeEventHotKeyID), nil,
+                                  MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
+                guard hotKeyID.signature == hotKeySignature else { return OSStatus(eventNotHandledErr) }
+                switchSpace(right: hotKeyID.id == 2)
+                return noErr
+            }, 1, &eventType, nil, nil)
+        }
+        for (id, keyCode) in [(UInt32(1), UInt32(kVK_LeftArrow)), (UInt32(2), UInt32(kVK_RightArrow))] {
+            var ref: EventHotKeyRef?
+            let hotKeyID = EventHotKeyID(signature: hotKeySignature, id: id)
+            if RegisterEventHotKey(keyCode, UInt32(controlKey), hotKeyID,
+                                   GetApplicationEventTarget(), 0, &ref) == noErr, let ref {
+                hotKeyRefs.append(ref)
+            }
+        }
+    }
+
+    // MARK: - 3-finger swipe
+
+    private func setSwipe(_ on: Bool) {
+        swipeActive = on
+        if on && swipeTap == nil { installSwipeTap() }
+        if let tap = swipeTap { CGEvent.tapEnable(tap: tap, enable: on) }
+        if !on { resetSwipeState() }
+    }
+}
+
+let hotKeySignature = OSType(0x5348_4F50) // 'SHOP'
+
+// MARK: - Swipe tap (C callback, so its state is global)
+
+// A real swipe's direction is the sign of its progress (on .changed) or velocity
+// (on .ended): positive is right, on macOS 26 and 27, with Natural scrolling on
+// or off (measured upstream on 27.0). This is deliberately NOT the sign we post
+// on 27 (see makeAugmentedDockEvent): reading and posting use opposite
+// conventions there. Do not "tidy" them to match; flipping this side inverts
+// every trackpad swipe.
+func isRightSwipe(_ direction: Double) -> Bool {
+    direction > 0
+}
+
+var swipeActive = false
+var swipeTracking = false
+var swipeFired = false
+var swipeTap: CFMachPort?
+
+func resetSwipeState() { swipeTracking = false; swipeFired = false }
+
+// Sees only gesture (29) and Dock-control (30) events; never keys or the mouse.
+// Horizontal Dock swipes are swallowed and replaced by the instant switch.
+// Vertical swipes (Mission Control, App Exposé) and everything else pass through.
+let swipeCallback: CGEventTapCallBack = { _, type, ev, _ in
+    let pass = Unmanaged.passUnretained(ev)
+
+    if type == .tapDisabledByUserInput || type == .tapDisabledByTimeout {
+        resetSwipeState()
+        if swipeActive, AXIsProcessTrusted(), let t = swipeTap { CGEvent.tapEnable(tap: t, enable: true) }
+        return pass
+    }
+    guard swipeActive else { return pass }
+
+    let et = ev.getIntegerValueField(fieldCGSEventType)
+
+    // Our own synthetic events: let them through.
+    if (et == kCGSEventDockControl || et == kCGSEventGesture)
+        && ev.getIntegerValueField(.eventSourceUserData) == jetpackEventTag {
+        return pass
+    }
+
+    // Once tracking, every Dock swipe event is ours whatever its motion field says, so an
+    // end that arrives without "horizontal" still ends tracking. Otherwise swipeTracking
+    // would stay on and every trackpad gesture below would be swallowed.
+    if et == kCGSEventDockControl
+        && ev.getIntegerValueField(fieldGestureHIDType) == kIOHIDEventTypeDockSwipe
+        && (swipeTracking || ev.getIntegerValueField(fieldSwipeMotion) == kCGGestureMotionHorizontal) {
+        switch ev.getIntegerValueField(fieldGesturePhase) {
+        case GesturePhase.began.rawValue:
+            swipeTracking = true; swipeFired = false
+            return nil
+        case GesturePhase.changed.rawValue:
+            if swipeTracking && !swipeFired {
+                let p = ev.getDoubleValueField(fieldSwipeProgress)
+                if p != 0 { swipeFired = true; switchSpace(right: isRightSwipe(p)) }
+            }
+            return swipeTracking ? nil : pass
+        case GesturePhase.ended.rawValue:
+            let wasTracking = swipeTracking
+            if swipeTracking && !swipeFired {
+                let v = ev.getDoubleValueField(fieldSwipeVelocityX)
+                if v != 0 { switchSpace(right: isRightSwipe(v)) }
+            }
+            resetSwipeState()
+            // On 27, let the real end event through with its motion zeroed so the
+            // Dock can close its own gesture state after our switch.
+            if needsAugmentation && wasTracking {
+                ev.setDoubleValueField(fieldSwipeVelocityX, value: 0)
+                ev.setDoubleValueField(fieldSwipeVelocityY, value: 0)
+                ev.setDoubleValueField(fieldSwipeProgress, value: 0)
+                return pass
+            }
+            return wasTracking ? nil : pass
+        case GesturePhase.cancelled.rawValue:
+            resetSwipeState()
+            return nil
+        default:
+            return swipeTracking ? nil : pass
+        }
+    }
+
+    // Companion gesture events of a swipe we are replacing.
+    if et == kCGSEventGesture && swipeTracking { return nil }
+    return pass
+}
+
+func installSwipeTap() {
+    let mask = (CGEventMask(1) << kCGSEventGesture) | (CGEventMask(1) << kCGSEventDockControl)
+    guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+                                      options: .defaultTap, eventsOfInterest: mask,
+                                      callback: swipeCallback, userInfo: nil) else {
+        return // Fails until Accessibility is granted and Spacesuit restarted.
+    }
+    swipeTap = tap
+    let src = CFMachPortCreateRunLoopSource(nil, tap, 0)
+    CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
+    // macOS can disable a tap under load without telling the callback. Check every
+    // 5 s so swipes don't silently stop until the next restart.
+    Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { _ in
+        if swipeActive, AXIsProcessTrusted(), !CGEvent.tapIsEnabled(tap: tap) {
+            CGEvent.tapEnable(tap: tap, enable: true)
+        }
+    }
+}

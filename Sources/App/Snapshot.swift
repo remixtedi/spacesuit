@@ -1,0 +1,124 @@
+#if SNAPSHOT
+import SwiftUI
+
+// Dev-only (scripts/build.sh --snapshot): renders every pane in light and dark,
+// plus the menu bar dropdown, to PNGs in $SPACESUIT_SNAPSHOT_DIR, then quits.
+// The app draws its own views, so no Screen Recording permission is needed.
+@MainActor
+enum Snapshot {
+    static func run(_ state: AppState) {
+        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SPACESUIT_SNAPSHOT_DIR"] ?? "/tmp")
+        let panes: [(Pane, String)] = [(.jetpack, "jetpack"), (.visor, "visor"), (.general, "general"), (.about, "about")]
+        var steps: [() -> Void] = [{ state.openSettings() }]
+        for appearance in ["light", "dark"] {
+            steps.append { state.appearance = appearance }
+            for (pane, name) in panes {
+                steps.append { state.pane = pane }
+                steps.append { capture(window(), to: dir.appendingPathComponent("\(appearance)-\(name).png")) }
+            }
+            steps.append {
+                let host = NSHostingView(rootView: MenuContent().environment(state)
+                    .background(Theme.windowBackground))
+                host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                host.appearance = NSApp.appearance
+                capture(host, to: dir.appendingPathComponent("\(appearance)-menu.png"))
+            }
+        }
+        // Search results picked through the same call the button makes (steps are 0.4 s apart):
+        // from another tool's page, then quickly another result back on the first page, then faded.
+        steps.append { state.appearance = "light"; state.pane = .jetpack }
+        steps.append { state.reveal("Shuffle order", in: .visor) }
+        steps.append { expectTint(true, capture(window(), to: dir.appendingPathComponent("reveal-other-page.png"))) }
+        steps.append { state.reveal("Stay on empty desktops", in: .jetpack) }
+        steps.append { capture(window(), to: dir.appendingPathComponent("reveal-quick-second.png")) }
+        steps.append {}
+        steps.append {}
+        steps.append {}
+        steps.append {}
+        steps.append { expectTint(false, capture(window(), to: dir.appendingPathComponent("reveal-faded.png"))) }
+        steps.append {
+            for (image, name) in [(MenuBarIcon.lit, "menubar-icon"), (MenuBarIcon.unlit, "menubar-icon-off")] {
+                let url = dir.appendingPathComponent("\(name).png")
+                if let tiff = image.tiffRepresentation {
+                    try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: url)
+                }
+            }
+        }
+        // The window's close button must only close the window: tools keep running in the menu bar.
+        // Only the close button is shown; minimize and zoom are hidden.
+        steps.append {
+            guard let window = settingsWindow() else { return fail("settings window not found") }
+            if window.standardWindowButton(.miniaturizeButton)?.isHidden == false
+                || window.standardWindowButton(.zoomButton)?.isHidden == false {
+                return fail("minimize or zoom button is showing")
+            }
+            NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                                   object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { if !finished { fail("closing the window quit the app") } }
+            }
+            window.standardWindowButton(.closeButton)?.performClick(nil)
+        }
+        steps.append {
+            guard settingsWindow()?.isVisible != true else { return fail("window did not close") }
+            print("ok: window closed, app still running")
+        }
+        steps.append { state.openSettings() } // what "Settings…" in the menu does
+        steps.append {
+            guard let window = settingsWindow(), window.isVisible else { return fail("Settings… did not reopen the window") }
+            guard window.standardWindowButton(.zoomButton)?.isHidden == true,
+                  window.standardWindowButton(.miniaturizeButton)?.isHidden == true
+            else { return fail("reopened window shows minimize or zoom") }
+            print("ok: Settings… reopened the window, close button only")
+        }
+        steps.append { finished = true; NSApp.terminate(nil) }
+        for (i, step) in steps.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(i) * 0.4) { MainActor.assumeIsolated(step) }
+        }
+    }
+
+    private static var finished = false
+
+    private static func settingsWindow() -> NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.contains(AppState.settingsWindowID) == true }
+    }
+
+    private static func window() -> NSView? { settingsWindow()?.contentView }
+
+    private static func fail(_ message: String) {
+        print("FAIL \(message)")
+        exit(1)
+    }
+
+    @discardableResult
+    private static func capture(_ view: NSView?, to url: URL) -> NSBitmapImageRep? {
+        guard let view, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            print("snapshot: nothing to capture for \(url.lastPathComponent)")
+            return nil
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        print("snapshot: \(url.path)")
+        return rep
+    }
+
+    /// Fails the run when the search tint is missing (or still there after its fade), so a
+    /// regression like the withAnimation one in AppState.reveal is caught without looking.
+    private static func expectTint(_ expected: Bool, _ rep: NSBitmapImageRep?) {
+        guard let rep, hasSearchTint(rep) == expected else {
+            return fail("reveal: search highlight \(expected ? "not drawn" : "did not fade")")
+        }
+    }
+
+    // Accent at 14% over the light window background, as measured in a capture (sRGB).
+    private static func hasSearchTint(_ rep: NSBitmapImageRep) -> Bool {
+        for y in stride(from: 0, to: rep.pixelsHigh, by: 4) {
+            for x in stride(from: 0, to: rep.pixelsWide, by: 4) {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if abs(c.redComponent * 255 - 255) < 4, abs(c.greenComponent * 255 - 235) < 4,
+                   abs(c.blueComponent * 255 - 225) < 4 { return true }
+            }
+        }
+        return false
+    }
+}
+#endif

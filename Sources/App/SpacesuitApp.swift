@@ -1,0 +1,130 @@
+import SwiftUI
+
+@main
+struct SpacesuitApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @AppStorage("showInMenuBar") private var showInMenuBar = true
+
+    var body: some Scene {
+        MenuBarExtra(isInserted: $showInMenuBar) {
+            MenuContent().environment(delegate.state)
+        } label: {
+            MenuBarIcon().environment(delegate.state)
+        }
+        .menuBarExtraStyle(.window)
+
+        Window("Spacesuit", id: AppState.settingsWindowID) {
+            SettingsView().environment(delegate.state)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 960, height: 640)
+        // Menu bar apps open quietly; without the icon there is no other way in.
+        .defaultLaunchBehavior(showInMenuBar ? .suppressed : .presented)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let state = AppState()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        state.applyAppearance()
+        #if SNAPSHOT
+        // Renders only: never takes the keys, changes system shortcuts or the wallpaper.
+        Snapshot.run(state)
+        #else
+        state.jetpack.start()
+        state.visor.start()
+        #endif
+    }
+
+    // Closing settings must not quit: the tools live in the menu bar and keep running.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        state.jetpack.stop()
+    }
+
+    // Opening Spacesuit again from Finder or Spotlight shows settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        state.openSettings()
+        return false
+    }
+}
+
+enum Pane: Hashable { case jetpack, visor, general, about }
+
+@Observable
+final class AppState {
+    static let settingsWindowID = "settings"
+
+    let jetpack = Jetpack()
+    let visor = Visor()
+    var pane: Pane = .jetpack
+    /// The setting a search result points at; the pane scrolls to it and tints it briefly.
+    var highlight: String?
+
+    var appearance: String = UserDefaults.standard.string(forKey: "appearance") ?? "auto" {
+        didSet { UserDefaults.standard.set(appearance, forKey: "appearance"); applyAppearance() }
+    }
+
+    /// Set by any SwiftUI view that has one, so AppKit callbacks can open the window.
+    @ObservationIgnored var openWindow: OpenWindowAction?
+
+    /// What clicking a search result does: show the pane, then the content scrolls to the setting and tints it.
+    func reveal(_ setting: String, in pane: Pane) {
+        self.pane = pane
+        // Not animated: the setting's row is usually created in this same update (another pane),
+        // and a row created under withAnimation never showed its tint. The fade-out still animates.
+        highlight = setting
+    }
+
+    func openSettings() {
+        NSApp.activate()
+        openWindow?(id: Self.settingsWindowID)
+    }
+
+    func applyAppearance() {
+        NSApp.appearance = switch appearance {
+        case "light": NSAppearance(named: .aqua)
+        case "dark": NSAppearance(named: .darkAqua)
+        default: nil
+        }
+    }
+
+    /// Starts a fresh copy once this one has exited, so the new one gets the
+    /// Accessibility grant (macOS reads it at process start) and our hotkeys.
+    func relaunch() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.1; done; /usr/bin/open \"$0\"",
+                          Bundle.main.bundlePath]
+        try? task.run()
+        NSApp.terminate(nil)
+    }
+}
+
+/// The helmet in the menu bar, drawn as a template image so it follows the menu bar's color.
+/// The visor goes hollow when every tool is off.
+struct MenuBarIcon: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.openWindow) private var openWindow
+
+    /// Rendered once each from the same shape the About page uses.
+    @MainActor static let lit = render(lit: true)
+    @MainActor static let unlit = render(lit: false)
+
+    @MainActor private static func render(lit: Bool) -> NSImage {
+        let renderer = ImageRenderer(content: HelmetMark(size: 18, lineWidth: 1.6, color: .black, lit: lit))
+        renderer.scale = 2
+        let image = renderer.nsImage ?? NSImage()
+        image.isTemplate = true
+        image.accessibilityDescription = lit ? "Spacesuit" : "Spacesuit, all tools off"
+        return image
+    }
+
+    var body: some View {
+        Image(nsImage: state.jetpack.enabled || state.visor.rotating ? Self.lit : Self.unlit)
+            .onAppear { state.openWindow = openWindow }
+    }
+}

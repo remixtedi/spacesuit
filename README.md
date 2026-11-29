@@ -1,0 +1,72 @@
+# Spacesuit
+
+A free, open-source macOS menu bar app with small tools that change how macOS behaves.
+
+| Tool | What it does |
+| --- | --- |
+| **Jetpack** | Switches desktops instantly with ⌃← / ⌃→ or a three-finger swipe, with no slide animation. |
+| **Visor** | Rotates your wallpaper and shows the same picture on every Space and display. |
+
+Each tool has its own page in the settings window and a switch in the menu bar.
+
+## Requirements
+
+- macOS 26 or newer (Jetpack's switching needs 26.6+)
+- Xcode Command Line Tools (`xcode-select --install`)
+
+## Build
+
+```sh
+scripts/build.sh          # build/Spacesuit.app
+scripts/build.sh --test   # unit tests
+cp -R build/Spacesuit.app /Applications/
+open /Applications/Spacesuit.app
+```
+
+Jetpack needs Accessibility permission: turn on Spacesuit in System Settings › Privacy & Security ›
+Accessibility, then use **Restart Spacesuit** on the Jetpack page.
+
+`build.sh` signs with your Apple Development (or Developer ID) certificate when the keychain has one, so
+the permission survives rebuilds. Without one it signs ad-hoc, and macOS ties the permission to that exact
+build: after each rebuild the switch in Accessibility still looks on but no longer applies. Then run
+`tccutil reset Accessibility com.remixtedi.spacesuit` and allow it again.
+
+## How the tools work
+
+- **Jetpack** posts a synthetic Dock swipe that commits instantly. It is a port of
+  [noswoosh](https://github.com/mmathys/noswoosh) (licences in [NOTICE](NOTICE)). It sees only ⌃← / ⌃→ and trackpad swipes.
+- **Visor** writes the image into macOS's wallpaper settings file
+  (`~/Library/Application Support/com.apple.wallpaper/Store/Index.plist`) under the entry that covers
+  all Spaces, then restarts `WallpaperAgent`. The format is undocumented, so a macOS update may break it.
+  Visor is off until you turn it on. Before its first change it copies that file to
+  `~/Library/Application Support/Spacesuit/`; **Restore** on the Visor page puts your old pictures back.
+
+## Shipping a build to other people
+
+A build signed with an Apple Development certificate only runs on your own Mac; Gatekeeper blocks it
+anywhere else. To hand it out, sign with a Developer ID Application certificate (`build.sh` then adds the
+secure timestamp notarization needs) and notarize it:
+
+```sh
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/build.sh
+ditto -c -k --keepParent build/Spacesuit.app build/Spacesuit.zip
+xcrun notarytool submit build/Spacesuit.zip --keychain-profile <profile> --wait
+xcrun stapler staple build/Spacesuit.app
+```
+
+## Layout
+
+```
+Sources/App/        SwiftUI: menu bar, settings window, panes, theme
+Sources/Tools/      tool logic, no UI (compiled into the tests too)
+tests/              plain-assert tests, run by scripts/build.sh --test
+```
+
+## Contributing
+
+Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Report security
+problems privately as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE) and, for borrowed code, [NOTICE](NOTICE).
