@@ -12,6 +12,14 @@ import Foundation
 @_silgen_name("SLSSetSymbolicHotKeyEnabled")
 func SLSSetSymbolicHotKeyEnabled(_ hotKey: Int32, _ enabled: Bool) -> Int32
 
+@_silgen_name("SLSIsSymbolicHotKeyEnabled")
+func SLSIsSymbolicHotKeyEnabled(_ hotKey: Int32) -> Bool
+
+/// Either shortcut is live right now. Both off means the user turned them off, not us.
+func ctrlArrowShortcutsOn() -> Bool {
+    SLSIsSymbolicHotKeyEnabled(79) || SLSIsSymbolicHotKeyEnabled(81)
+}
+
 func setCtrlArrowShortcuts(enabled: Bool) {
     for hotKey: Int32 in [79, 81] {
         _ = SLSSetSymbolicHotKeyEnabled(hotKey, enabled)

@@ -23,6 +23,7 @@ struct VisorPane: View {
                     Text(model.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
                         .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
                         .lineLimit(1).truncationMode(.middle)
+                    Button("Show in Finder", action: model.openFolder).controlSize(.small)
                     Button("Change…", action: chooseFolder).controlSize(.small)
                 }
                 SettingsRow(title: "Change picture every") {
@@ -43,6 +44,8 @@ struct VisorPane: View {
                     }
                 }
             }
+
+            WallhavenSection(model: model)
 
             Footnote(systemImage: "info.circle", text: Text(
                 "macOS has no public API for one wallpaper across Spaces. Visor edits the wallpaper store directly, so a future macOS update may break it."))
@@ -116,12 +119,147 @@ private struct NowShowing: View {
     }
 }
 
+/// Wallhaven downloads: off by default. While off it shows a drawn sample of the feature
+/// (no real pictures, so no network); turning it on asks the user to accept wallhaven's terms first.
+private struct WallhavenSection: View {
+    @Bindable var model: Visor
+    @Environment(\.openWindow) private var openWindow
+    @State private var askingConsent = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsGroup(title: "Download from Wallhaven") {
+                SettingsRow(title: "Wallhaven downloads",
+                            caption: model.wallhaven
+                                ? "Search safe-for-work pictures on wallhaven.cc and save them to your wallpapers folder."
+                                : "Off. Spacesuit doesn't contact wallhaven.cc until you turn this on.") {
+                    Switch(isOn: Binding(get: { model.wallhaven },
+                                         set: { if $0 { askingConsent = true } else { model.wallhaven = false } }))
+                }
+                if model.wallhaven {
+                    SettingsRow(title: "Browse Wallhaven", caption: "Opens a window to search, preview and download.") {
+                        Button("Browse…") { openWindow(id: WallhavenBrowser.windowID) }.controlSize(.small)
+                    }
+                }
+            }
+            if model.wallhaven {
+                WallhavenStrip()
+                Footnote(systemImage: "globe", text: Text(
+                    "Pictures come from wallhaven.cc and belong to their creators. Its [Terms of Service](https://wallhaven.cc/terms) and [Privacy Policy](https://wallhaven.cc/privacy-policy) apply."))
+            } else {
+                WallhavenSample()
+            }
+        }
+        .sheet(isPresented: $askingConsent) {
+            WallhavenConsent { model.wallhaven = true }
+        }
+    }
+}
+
+/// A taste of this month's wallhaven top list. The browser lives in its own window:
+/// an endless list here would bury everything below it.
+private struct WallhavenStrip: View {
+    @State private var feed = WallhavenFeed()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !feed.results.isEmpty {
+                SectionLabel(text: "Top this month").padding(.horizontal, 4)
+                WallhavenGrid(results: Array(feed.results.prefix(10)),
+                              columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5))
+            } else if feed.searching {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+            }
+            if let error = feed.error {
+                Footnote(systemImage: "exclamationmark.triangle.fill", tint: Theme.accent, text: Text(error))
+            }
+        }
+        #if !SNAPSHOT // snapshots must not depend on the network
+        .task { if feed.results.isEmpty { feed.search() } }
+        #endif
+    }
+}
+
+/// What the feature looks like, drawn here: gradients stand in for wallpapers.
+private struct WallhavenSample: View {
+    private static let tiles: [([Color], String)] = [
+        ([Color(red: 0.16, green: 0.22, blue: 0.40), Color(red: 0.95, green: 0.64, blue: 0.45)], "3840 × 2160"),
+        ([Color(red: 0.05, green: 0.30, blue: 0.45), Color(red: 0.35, green: 0.80, blue: 0.80)], "5120 × 2880"),
+        ([Color(red: 0.10, green: 0.28, blue: 0.18), Color(red: 0.60, green: 0.75, blue: 0.40)], "3840 × 2400"),
+        ([Color(red: 0.55, green: 0.35, blue: 0.25), Color(red: 0.98, green: 0.85, blue: 0.62)], "6016 × 3384"),
+        ([Color(red: 0.08, green: 0.06, blue: 0.20), Color(red: 0.55, green: 0.30, blue: 0.70)], "3456 × 2234"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "Preview").padding(.horizontal, 4)
+            HStack(spacing: 10) {
+                ForEach(Self.tiles, id: \.1) { colors, resolution in
+                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .frame(maxWidth: .infinity).frame(height: 90)
+                        .overlay(alignment: .bottomLeading) {
+                            Text(resolution).font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                                .padding(.horizontal, 7).padding(.vertical, 4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(.black.opacity(0.45))
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+            }
+            .opacity(0.75)
+            .accessibilityHidden(true)
+            Footnote(systemImage: "sparkles", text: Text(
+                "Turn on Wallhaven downloads to browse this month's top pictures, search by tag, preview any picture and add it to your rotation."))
+        }
+    }
+}
+
+/// Shown before Wallhaven downloads turn on: what changes, and whose terms apply.
+private struct WallhavenConsent: View {
+    let agree: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                ToolIcon(kind: .visor, size: 40)
+                Text("Turn on Wallhaven downloads?").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                point("network", "Spacesuit will connect to wallhaven.cc, a third-party website, when you open Visor or the Wallhaven window. Like any website, it sees your IP address.")
+                point("checkmark.shield", "Only safe-for-work pictures are shown. Spacesuit saves a picture only when you press Download.")
+                point("doc.text", "wallhaven.cc's Terms of Service and Privacy Policy apply. Its Privacy Policy allows only people aged 18 or older to use the service.")
+                point("power", "Turn it off here any time: Spacesuit stops contacting wallhaven.cc and deletes its cached previews.")
+            }
+            HStack(spacing: 14) {
+                Link("Terms of Service", destination: URL(string: "https://wallhaven.cc/terms")!)
+                Link("Privacy Policy", destination: URL(string: "https://wallhaven.cc/privacy-policy")!)
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Agree and Turn On") { agree(); dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .font(.system(size: 13))
+        }
+        .padding(24)
+        .frame(width: 520)
+    }
+
+    private func point(_ systemImage: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: systemImage).foregroundStyle(Theme.accent).frame(width: 18)
+            Text(text).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// A small thumbnail, made by QuickLook in its own process: the image file comes from a folder
 /// any app can write to, and decoding it here would put a crafted image inside Spacesuit,
 /// which holds the Accessibility permission.
-private func loadThumbnail(_ url: URL) async -> NSImage? {
+func loadThumbnail(_ url: URL, size: CGFloat = 168) async -> NSImage? {
     guard url.isFileURL else { return nil }
-    let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 168, height: 168),
+    let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: size, height: size),
                                                scale: 2, representationTypes: .thumbnail)
     return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
 }

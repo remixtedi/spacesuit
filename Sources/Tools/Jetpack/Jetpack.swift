@@ -30,12 +30,15 @@ final class Jetpack {
     private var hotKeyHandlerInstalled = false
     private var systemShortcutsOff = UserDefaults.standard.bool(forKey: "jetpack.systemShortcutsTurnedOff")
     private let applySystemShortcutsOff: (Bool) -> Void
+    private let systemShortcutsOn: () -> Bool
     private var trustTimer: Timer?
     private var prompted = false
 
-    /// `setShortcutsOff` changes macOS's own Ctrl+arrow shortcuts; tests pass a fake.
-    init(setShortcutsOff: @escaping (Bool) -> Void = { setCtrlArrowShortcuts(enabled: !$0) }) {
+    /// `setShortcutsOff` changes macOS's own Ctrl+arrow shortcuts and `shortcutsOn` reads them; tests pass fakes.
+    init(setShortcutsOff: @escaping (Bool) -> Void = { setCtrlArrowShortcuts(enabled: !$0) },
+         shortcutsOn: @escaping () -> Bool = ctrlArrowShortcutsOn) {
         applySystemShortcutsOff = setShortcutsOff
+        systemShortcutsOn = shortcutsOn
         func bool(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
         enabled = bool("jetpack.enabled")
         keyboard = bool("jetpack.keyboard")
@@ -64,7 +67,7 @@ final class Jetpack {
     // MARK: - Applying settings
 
     private func apply() {
-        let on = enabled && trusted && !needsRestart
+        let on = running
         setHotKeys(on && keyboard)
         setSwipe(on && swipe)
         // Only while our hotkey can take over; otherwise Ctrl+arrow would do nothing.
@@ -80,9 +83,12 @@ final class Jetpack {
     private func save(_ value: Bool, _ key: String) { defaults.set(value, forKey: key) }
 
     // Remembered across launches so we only ever turn back on what we turned off,
-    // never shortcuts the user disabled.
-    private func setSystemShortcutsOff(_ off: Bool) {
+    // never shortcuts the user disabled. Internal for tests.
+    func setSystemShortcutsOff(_ off: Bool) {
         guard systemShortcutsOff != off else { return }
+        // Already off: the user did it, so there is nothing for us to give back later.
+        // shortcut: one of the two off counts as on, and quitting turns both back on.
+        if off && !systemShortcutsOn() { return }
         systemShortcutsOff = off
         defaults.set(off, forKey: "jetpack.systemShortcutsTurnedOff")
         applySystemShortcutsOff(off)

@@ -56,7 +56,7 @@ struct JetpackPane: View {
             if model.trusted {
                 let allowed = Text("Accessibility allowed.").fontWeight(.medium).foregroundStyle(Theme.textPrimary)
                 Footnote(systemImage: "checkmark.shield", tint: Theme.on, text:
-                    Text("\(allowed) Jetpack only ever sees ⌃← / ⌃→ and trackpad swipes. It has no network access."))
+                    Text("\(allowed) Jetpack only ever sees ⌃← / ⌃→ and trackpad swipes. Nothing it sees leaves your Mac."))
             }
         }
         .onAppear(perform: model.refreshDesktops)
