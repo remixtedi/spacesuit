@@ -54,7 +54,12 @@ build: after each rebuild the switch in Accessibility still looks on but no long
   all Spaces, then restarts `WallpaperAgent`. The format is undocumented, so a macOS update may break it.
   Visor is off until you turn it on. Before its first change it copies that file to
   `~/Library/Application Support/Spacesuit/`; **Restore** on the Visor page puts your old pictures back.
-- **Wallhaven downloads** are the only part of Spacesuit that uses the network, and they are off until you
+- **Anonymous usage count.** So the developer can see how many people use Spacesuit, the app sends one
+  signal a day to [TelemetryDeck](https://telemetrydeck.com) (`nom.telemetrydeck.com`, over HTTPS). The
+  signal holds a random ID made only for this and nothing else: no settings, file names, device details
+  or anything about you. Like any server, TelemetryDeck sees your IP address; it says it does not store
+  it. Turn it off in Settings › General › Privacy: that also deletes the random ID.
+- **Wallhaven downloads** are the only other part of Spacesuit that uses the network, and they are off until you
   turn them on and accept wallhaven.cc's terms. Requests go only to wallhaven.cc over HTTPS, as a guest
   with no API key, cookies or cache. Previews are kept in a temporary folder and deleted when you close
   them, turn the feature off, or quit; a picture reaches your wallpapers folder only when you press Download.

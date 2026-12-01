@@ -279,5 +279,7 @@ enum SearchIndex {
         SearchItem(title: "Appearance", location: "General › App", pane: .general, keywords: "dark light mode theme"),
         SearchItem(title: "Accessibility", location: "General › Permissions", pane: .general, keywords: "permission privacy"),
         SearchItem(title: "Wallpaper settings file", location: "General › Permissions", pane: .general),
+        SearchItem(title: "Share anonymous usage count", location: "General › Privacy", pane: .general,
+                   keywords: "telemetry analytics statistics network internet"),
     ]
 }
