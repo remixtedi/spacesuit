@@ -218,6 +218,10 @@ private struct WallhavenTile: View {
     }
 }
 
+/// How many previews of each picture are open (by wallhaven id), so the delayed cleanup of one
+/// that just closed doesn't delete the file under the same picture opened again. Main thread only.
+private var openPreviews: [String: Int] = [:]
+
 /// Shows the large preview at once, then the full picture when it arrives.
 private struct WallhavenPreview: View {
     let wallpaper: Wallhaven.Wallpaper
@@ -273,10 +277,14 @@ private struct WallhavenPreview: View {
             }
         }
         .padding(20)
+        .onAppear { openPreviews[wallpaper.id, default: 0] += 1 }
         .onDisappear {
+            openPreviews[wallpaper.id, default: 1] -= 1
             // Preview.app may still be opening the file (switching to it closes this popover).
             let wallpaper = wallpaper
             DispatchQueue.main.asyncAfter(deadline: .now() + (openedFullSize ? 10 : 0)) {
+                guard openPreviews[wallpaper.id, default: 0] <= 0 else { return } // open again: its own close cleans up
+                openPreviews[wallpaper.id] = nil
                 Wallhaven.discardPreview(wallpaper)
             }
         }

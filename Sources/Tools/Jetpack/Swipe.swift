@@ -46,12 +46,13 @@ func postedSwipeSign(naturalScrolling: Bool) -> Double {
     naturalScrolling ? 1 : -1
 }
 
-let postedSign: Double = {
+// Read on every switch, not once at launch: the user can change the setting while we run.
+var postedSign: Double {
     guard needsAugmentation else { return 1 } // pre-27 path untested with it off
     let natural = CFPreferencesCopyAppValue(
         "com.apple.swipescrolldirection" as CFString, kCFPreferencesAnyApplication) as? Bool ?? true
     return postedSwipeSign(naturalScrolling: natural)
-}()
+}
 
 // MARK: - macOS 26 path: bare Dock swipe, near-zero progress
 
@@ -159,6 +160,7 @@ func augment(_ ev: CGEvent) -> CGEvent? {
 
 func makeAugmentedDockEvent(_ phase: GesturePhase, right: Bool) -> CGEvent? {
     guard let ev = CGEvent(source: nil) else { return nil }
+    let sign = postedSign
     ev.setIntegerValueField(fieldCGSEventType, value: kCGSEventDockControl)
     ev.setIntegerValueField(fieldGestureHIDType, value: kIOHIDEventTypeDockSwipe)
     ev.setIntegerValueField(fieldGesturePhase, value: phase.rawValue)
@@ -169,12 +171,12 @@ func makeAugmentedDockEvent(_ phase: GesturePhase, right: Bool) -> CGEvent? {
     // frame. 0.1 leaves margin. Raise it if black landings come back; do not set
     // it to 0 (fixed1616 would write 0 into the payload).
     // On the 27 path direction is inverted: rightward = negative progress.
-    ev.setDoubleValueField(fieldSwipeProgress, value: (right ? -0.1 : 0.1) * postedSign)
+    ev.setDoubleValueField(fieldSwipeProgress, value: (right ? -0.1 : 0.1) * sign)
     ev.setIntegerValueField(fieldSwipeMotion, value: kCGGestureMotionHorizontal)
     ev.setDoubleValueField(fieldSwipePositionX, value: 0.1)
     // A strong fling velocity on the terminal phase commits the switch.
     if phase == .ended {
-        ev.setDoubleValueField(fieldSwipeVelocityX, value: (right ? -9999.0 : 9999.0) * postedSign)
+        ev.setDoubleValueField(fieldSwipeVelocityX, value: (right ? -9999.0 : 9999.0) * sign)
     }
     return ev
 }

@@ -20,8 +20,23 @@ func ctrlArrowShortcutsOn() -> Bool {
     SLSIsSymbolicHotKeyEnabled(79) || SLSIsSymbolicHotKeyEnabled(81)
 }
 
+/// Turning off remembers which of the two were on, so turning on gives back only those:
+/// a shortcut the user had switched off stays off.
 func setCtrlArrowShortcuts(enabled: Bool) {
-    for hotKey: Int32 in [79, 81] {
-        _ = SLSSetSymbolicHotKeyEnabled(hotKey, enabled)
+    let key = "jetpack.systemShortcutsWeTurnedOff"
+    let both: [Int] = [79, 81]
+    if enabled {
+        // Nothing saved (turned off by an older version): both, as before.
+        let ours = UserDefaults.standard.array(forKey: key) as? [Int] ?? both
+        for hotKey in ours where both.contains(hotKey) {
+            _ = SLSSetSymbolicHotKeyEnabled(Int32(hotKey), true)
+        }
+        UserDefaults.standard.removeObject(forKey: key)
+    } else {
+        let ours = both.filter { SLSIsSymbolicHotKeyEnabled(Int32($0)) }
+        UserDefaults.standard.set(ours, forKey: key)
+        for hotKey in ours {
+            _ = SLSSetSymbolicHotKeyEnabled(Int32(hotKey), false)
+        }
     }
 }

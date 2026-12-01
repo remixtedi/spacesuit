@@ -11,6 +11,7 @@ There is no Xcode project and no SwiftPM package. Everything goes through `swift
 
 ```sh
 scripts/build.sh              # build and sign build/Spacesuit.app
+scripts/build.sh --install    # same, then quit the running copy, copy to /Applications and open it
 scripts/build.sh --test       # build build/spacesuit-tests, run it, then check search entries
 scripts/build.sh --snapshot   # build build/Snapshot.app: renders every pane to PNGs and quits
 SPACESUIT_SNAPSHOT_DIR=/some/dir open build/Snapshot.app   # where the PNGs go (default /tmp)

@@ -1,7 +1,9 @@
 #!/bin/bash
 # Builds build/Spacesuit.app and signs it (see the end of this file).
 #
-#   scripts/build.sh          build the app
+#   scripts/build.sh              build the app
+#   scripts/build.sh --install    build the app, copy it to /Applications (or $INSTALL_DIR)
+#                                 and open it, quitting a running copy first
 #   scripts/build.sh --test       build and run the unit tests
 #   scripts/build.sh --snapshot   build build/Snapshot.app, which renders every pane to
 #                                 PNGs in $SPACESUIT_SNAPSHOT_DIR and quits (dev only)
@@ -73,3 +75,19 @@ TIMESTAMP=$([[ "$IDENTITY" == "Developer ID"* ]] && echo --timestamp || true)
 codesign --force --options runtime ${TIMESTAMP} --sign "${IDENTITY:--}" "$APP"
 [[ "$(codesign -dv "$APP" 2>&1)" == *"flags="*"runtime)"* ]] || { echo "FAIL $APP is not signed with the hardened runtime"; exit 1; }
 echo "Built $APP (signed: ${IDENTITY:-ad-hoc})"
+
+if [ "${1:-}" = "--install" ]; then
+    DEST="${INSTALL_DIR:-/Applications}/Spacesuit.app"
+    # A plain TERM is a normal quit for Spacesuit: it gives Ctrl+arrow back to macOS first.
+    # Any running copy goes, the one in build/ too: two copies would fight over the hotkeys.
+    if pgrep -x Spacesuit >/dev/null; then
+        pkill -x Spacesuit || true
+        for _ in $(seq 50); do pgrep -x Spacesuit >/dev/null || break; sleep 0.1; done
+        ! pgrep -x Spacesuit >/dev/null || { echo "FAIL Spacesuit is still running; quit it and try again"; exit 1; }
+    fi
+    rm -rf "$DEST"
+    ditto "$APP" "$DEST"   # keeps the signature intact
+    codesign --verify --strict "$DEST" || { echo "FAIL $DEST did not keep its signature"; exit 1; }
+    open "$DEST"
+    echo "Installed and opened $DEST"
+fi

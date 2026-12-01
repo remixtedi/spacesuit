@@ -10,8 +10,9 @@ typealias CGSConnectionID = UInt32
 @_silgen_name("SLSMainConnectionID")
 func SLSMainConnectionID() -> CGSConnectionID
 
+// Optional: these are private calls, and a NULL result must not crash Spacesuit.
 @_silgen_name("SLSCopyManagedDisplaySpaces")
-func SLSCopyManagedDisplaySpaces(_ cid: CGSConnectionID) -> Unmanaged<CFArray>
+func SLSCopyManagedDisplaySpaces(_ cid: CGSConnectionID) -> Unmanaged<CFArray>?
 
 @_silgen_name("SLSGetActiveSpace")
 func SLSGetActiveSpace(_ cid: CGSConnectionID) -> UInt64
@@ -19,7 +20,7 @@ func SLSGetActiveSpace(_ cid: CGSConnectionID) -> UInt64
 // Returns the union of spaces the given windows live on (mask 0x7 = all).
 @_silgen_name("SLSCopySpacesForWindows")
 func SLSCopySpacesForWindows(_ cid: CGSConnectionID, _ mask: Int32,
-                             _ windows: CFArray) -> Unmanaged<CFArray>
+                             _ windows: CFArray) -> Unmanaged<CFArray>?
 
 let cid = SLSMainConnectionID()
 
@@ -54,7 +55,7 @@ func cursorDisplayUUID() -> String? {
 // holding keyboard focus. SLSGetActiveSpace tracks keyboard focus, so on more than
 // one display we ask the cursor's display for its own current space instead.
 func spaceInfo() -> SpaceInfo? {
-    guard let displays = SLSCopyManagedDisplaySpaces(cid).takeRetainedValue() as? [[String: Any]] else {
+    guard let displays = SLSCopyManagedDisplaySpaces(cid)?.takeRetainedValue() as? [[String: Any]] else {
         return nil
     }
 
@@ -91,7 +92,7 @@ func spaceHasWindows(_ spaceID: UInt64) -> Bool {
         return w[kCGWindowNumber as String] as? UInt32
     }
     guard !ids.isEmpty else { return false }
-    let spaces = SLSCopySpacesForWindows(cid, 0x7, ids as CFArray)
+    let spaces = SLSCopySpacesForWindows(cid, 0x7, ids as CFArray)?
         .takeRetainedValue() as? [NSNumber] ?? []
     return spaces.contains { $0.uint64Value == spaceID }
 }
@@ -125,7 +126,7 @@ struct DesktopStrip {
 // Spaces of the display spaceInfo() picks, named like Mission Control does.
 func desktopStrip() -> DesktopStrip? {
     guard let info = spaceInfo(),
-          let displays = SLSCopyManagedDisplaySpaces(cid).takeRetainedValue() as? [[String: Any]],
+          let displays = SLSCopyManagedDisplaySpaces(cid)?.takeRetainedValue() as? [[String: Any]],
           let display = displays.first(where: { ($0["Display Identifier"] as? String) == info.display }),
           let spaces = display["Spaces"] as? [[String: Any]]
     else { return nil }
@@ -151,7 +152,7 @@ func screenName(uuid: String?) -> String {
 
 /// Desktops (not full-screen apps) across all displays, and the number of displays.
 func desktopAndDisplayCount() -> (desktops: Int, displays: Int) {
-    let displays = SLSCopyManagedDisplaySpaces(cid).takeRetainedValue() as? [[String: Any]] ?? []
+    let displays = SLSCopyManagedDisplaySpaces(cid)?.takeRetainedValue() as? [[String: Any]] ?? []
     let desktops = displays.reduce(0) { sum, display in
         sum + ((display["Spaces"] as? [[String: Any]]) ?? []).filter { ($0["type"] as? Int ?? 0) == 0 }.count
     }

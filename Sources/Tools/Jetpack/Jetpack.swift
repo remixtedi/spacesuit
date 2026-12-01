@@ -68,10 +68,10 @@ final class Jetpack {
 
     private func apply() {
         let on = running
-        setHotKeys(on && keyboard)
+        let hotKeys = setHotKeys(on && keyboard)
         setSwipe(on && swipe)
         // Only while our hotkey can take over; otherwise Ctrl+arrow would do nothing.
-        setSystemShortcutsOff(on && keyboard && turnOffSystemShortcuts)
+        setSystemShortcutsOff(hotKeys && turnOffSystemShortcuts)
         if enabled && !trusted && !prompted {
             // Adds Spacesuit to the Accessibility list and shows the system prompt, once per launch.
             prompted = true
@@ -133,13 +133,14 @@ final class Jetpack {
     // MARK: - Ctrl+Left / Ctrl+Right hotkey
 
     // Carbon hotkeys: macOS delivers only these two key combinations to us.
-    private func setHotKeys(_ on: Bool) {
+    /// Returns whether both hotkeys are registered now.
+    private func setHotKeys(_ on: Bool) -> Bool {
         if !on {
             hotKeyRefs.forEach { UnregisterEventHotKey($0) }
             hotKeyRefs = []
-            return
+            return false
         }
-        guard hotKeyRefs.isEmpty else { return }
+        guard hotKeyRefs.isEmpty else { return true }
         if !hotKeyHandlerInstalled {
             hotKeyHandlerInstalled = true
             var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
@@ -162,6 +163,13 @@ final class Jetpack {
                 hotKeyRefs.append(ref)
             }
         }
+        // One key without the other: drop both, so the next apply() tries again and
+        // macOS keeps its own shortcuts meanwhile.
+        if hotKeyRefs.count < 2 {
+            hotKeyRefs.forEach { UnregisterEventHotKey($0) }
+            hotKeyRefs = []
+        }
+        return !hotKeyRefs.isEmpty
     }
 
     // MARK: - 3-finger swipe
