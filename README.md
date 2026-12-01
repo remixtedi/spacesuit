@@ -28,11 +28,14 @@ It can also search safe-for-work pictures on [wallhaven.cc](https://wallhaven.cc
 ## Build
 
 ```sh
-scripts/build.sh          # build/Spacesuit.app
-scripts/build.sh --test   # unit tests
-cp -R build/Spacesuit.app /Applications/
-open /Applications/Spacesuit.app
+scripts/build.sh             # build/Spacesuit.app
+scripts/build.sh --test      # unit tests
+scripts/build.sh --install   # build, copy to /Applications and open it
 ```
+
+`--install` quits a running Spacesuit first, replaces `/Applications/Spacesuit.app` and opens the new one.
+Set `INSTALL_DIR` to install somewhere else, for example `INSTALL_DIR=~/Applications`. To try a build
+without installing it, run `open build/Spacesuit.app`.
 
 Jetpack needs Accessibility permission: turn on Spacesuit in System Settings › Privacy & Security ›
 Accessibility, then use **Restart Spacesuit** on the Jetpack page.
