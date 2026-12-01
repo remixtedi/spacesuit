@@ -32,6 +32,7 @@ struct SpacesuitApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let state = AppState()
+    private var signalSources: [DispatchSourceSignal] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         state.applyAppearance()
@@ -43,6 +44,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? FileManager.default.removeItem(at: Wallhaven.cache)
         state.jetpack.start()
         state.visor.start()
+        // `kill`, `killall` and a closing Terminal skip applicationWillTerminate, which would
+        // leave Ctrl+arrow off (see Jetpack.stop). Turn them into a normal quit.
+        for number in [SIGTERM, SIGINT, SIGHUP] {
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler { NSApp.terminate(nil) }
+            source.resume()
+            signalSources.append(source)
+        }
         #endif
     }
 
@@ -118,7 +128,8 @@ final class AppState {
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
         task.arguments = ["-c", "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.1; done; /usr/bin/open \"$0\"",
                           Bundle.main.bundlePath]
-        try? task.run()
+        // Couldn't start the helper: stay open rather than quit with nothing to bring us back.
+        guard (try? task.run()) != nil else { return }
         NSApp.terminate(nil)
     }
 }
