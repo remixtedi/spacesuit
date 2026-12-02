@@ -34,6 +34,9 @@ let tests: [(String, () -> Void)] = [
     ("test_wallhaven_discard_preview_deletes_its_files", test_wallhaven_discard_preview_deletes_its_files),
     ("test_wallhaven_session_keeps_no_identifiers", test_wallhaven_session_keeps_no_identifiers),
     ("test_wallhaven_refuses_redirects_off_wallhaven", test_wallhaven_refuses_redirects_off_wallhaven),
+    // Usage
+    ("test_usage_signal_carries_only_the_random_id", test_usage_signal_carries_only_the_random_id),
+    ("test_usage_day_is_the_utc_calendar_day", test_usage_day_is_the_utc_calendar_day),
     // Jetpack
     ("test_fixed1616", test_fixed1616),
     ("test_payload_layout", test_payload_layout),

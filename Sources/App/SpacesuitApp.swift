@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? FileManager.default.removeItem(at: Wallhaven.cache)
         state.jetpack.start()
         state.visor.start()
+        Usage.start()
         // `kill`, `killall` and a closing Terminal skip applicationWillTerminate, which would
         // leave Ctrl+arrow off (see Jetpack.stop). Turn them into a normal quit.
         for number in [SIGTERM, SIGINT, SIGHUP] {

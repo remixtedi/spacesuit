@@ -53,6 +53,8 @@ scripts/make-icon.sh          # regenerate Resources/AppIcon.icns from Sources/A
   `AllSpacesAndDisplays`), backs it up once to `~/Library/Application Support/Spacesuit/`, then
   restarts `WallpaperAgent`. Visor is off until the user turns it on. Tests use an empty folder so the
   real wallpaper is never touched. Keep it that way.
+- **Usage** (`Sources/Tools/Usage/`): at most one anonymous TelemetryDeck signal a day (random ID only),
+  on by default, switched off in General › Privacy. Tests must never call `Usage.sendIfDue`.
 - **Settings search.** `SearchItem` entries in `SettingsView.swift` must use a title that matches a
   `SettingsRow(title:)` or `.searchTarget("…")` on the target pane. `build.sh --test` greps for this
   and fails on a mismatch. Clicking a result calls `AppState.reveal(_:in:)`, which switches pane and

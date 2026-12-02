@@ -7,6 +7,7 @@ struct GeneralPane: View {
     // SMAppService has no change notification; re-read when the pane appears.
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
+    @AppStorage(Usage.enabledKey) private var shareUsage = true
 
     var body: some View {
         @Bindable var state = state
@@ -47,7 +48,17 @@ struct GeneralPane: View {
                     }
                 }
             }
+
+            SettingsGroup(title: "Privacy") {
+                SettingsRow(title: "Share anonymous usage count",
+                            caption: "Once a day, sends a random ID and nothing else, so the developer can count how many people use Spacesuit.") {
+                    Switch(isOn: $shareUsage)
+                }
+            }
         }
+        #if !SNAPSHOT // snapshots must not use the network
+        .onChange(of: shareUsage) { _, on in if on { Usage.sendIfDue() } else { Usage.forget() } }
+        #endif
         .onAppear { loginStatus = SMAppService.mainApp.status }
     }
 
