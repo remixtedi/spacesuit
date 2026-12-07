@@ -67,10 +67,26 @@ enum WallpaperStore {
     /// Images in `folder`, sorted by name.
     static func images(in folder: URL) -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+            at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: .skipsHiddenFiles)) ?? []
         return files
-            .filter { imageExtensions.contains($0.pathExtension.lowercased()) }
+            .filter { imageExtensions.contains($0.pathExtension.lowercased()) && looksLikeImage($0) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Whether `url` is a regular file (not a symlink or folder) that starts like a JPEG, PNG or HEIC.
+    /// Reads the first bytes only: decoding a picture from a folder any app can write to would put
+    /// a crafted image inside Spacesuit, which holds the Accessibility permission.
+    static func looksLikeImage(_ url: URL) -> Bool {
+        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+              let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let head = [UInt8]((try? handle.read(upToCount: 12)) ?? Data())
+        if head.starts(with: [0xFF, 0xD8, 0xFF]) { return true }                               // JPEG
+        if head.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return true } // PNG
+        // HEIC: an ISO media "ftyp" box at byte 4, then a HEIF brand.
+        guard head.count == 12, Array(head[4..<8]) == Array("ftyp".utf8) else { return false }
+        return ["heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1"]
+            .contains(String(decoding: head[8..<12], as: UTF8.self))
     }
 
     /// A random image, never `current` unless it is the only one.

@@ -53,6 +53,10 @@ scripts/make-icon.sh          # regenerate Resources/AppIcon.icns from Sources/A
   `AllSpacesAndDisplays`), backs it up once to `~/Library/Application Support/Spacesuit/`, then
   restarts `WallpaperAgent`. Visor is off until the user turns it on. Tests use an empty folder so the
   real wallpaper is never touched. Keep it that way.
+  `WallpaperStore.images(in:)` keeps only regular files whose header bytes are JPEG, PNG or HEIC; it never
+  decodes them in-process. "Only use approved pictures" (`visor.approvedOnly`) filters rotation through
+  `Approvals` (SHA-256 hashes in `Approved pictures.json`), which is used only on `Visor.work`. Tests pass
+  `Visor(approvals:)` a temp file so the user's list is never touched.
 - **Usage** (`Sources/Tools/Usage/`): at most one anonymous TelemetryDeck signal a day (random ID only),
   on by default, switched off in General › Privacy. Tests must never call `Usage.sendIfDue`.
 - **Settings search.** `SearchItem` entries in `SettingsView.swift` must use a title that matches a

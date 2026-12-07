@@ -3,6 +3,7 @@ import SwiftUI
 
 struct VisorPane: View {
     @Bindable var model: Visor
+    @Environment(AppState.self) private var state
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -37,6 +38,13 @@ struct VisorPane: View {
                 SettingsRow(title: "Shuffle order", caption: "Pick pictures at random instead of by name.") {
                     Switch(isOn: $model.shuffle)
                 }
+                SettingsRow(title: "Only use approved pictures",
+                            caption: "Files that appear in the folder some other way wait for your approval.") {
+                    Switch(isOn: $model.approvedOnly)
+                }
+                SettingsRow(title: "Add pictures", caption: "Copies pictures into your wallpapers folder and approves them.") {
+                    Button("Add…", action: addPictures).controlSize(.small)
+                }
                 if FileManager.default.fileExists(atPath: WallpaperStore.backup.path) {
                     SettingsRow(title: "Previous wallpaper",
                                 caption: "Puts back the pictures you had before Visor, per display and Space, and turns Visor off.") {
@@ -45,11 +53,25 @@ struct VisorPane: View {
                 }
             }
 
+            if model.approvedOnly && !model.pending.isEmpty {
+                PendingPictures(model: model)
+            }
+
             WallhavenSection(model: model)
 
             Footnote(systemImage: "info.circle", text: Text(
                 "macOS has no public API for one wallpaper across Spaces. Visor edits the wallpaper store directly, so a future macOS update may break it."))
         }
+        // The folder may have changed in Finder or through a download.
+        .task(id: state.folderChanges) { model.refreshPending() }
+    }
+
+    private func addPictures() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.jpeg, .png, .heic]
+        panel.prompt = "Add"
+        if panel.runModal() == .OK { model.add(panel.urls) }
     }
 
     private func chooseFolder() {
@@ -116,6 +138,50 @@ private struct NowShowing: View {
             parts.append("rotation off")
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Files that appeared in the folder outside Spacesuit: they don't rotate until approved.
+private struct PendingPictures: View {
+    let model: Visor
+
+    var body: some View {
+        SettingsGroup(title: "New pictures") {
+            SettingsRow(title: "Waiting for approval",
+                        caption: "These appeared in your wallpapers folder outside Spacesuit and don't rotate until you approve them.") {
+                Button("Approve All") { model.approve(model.pending) }.controlSize(.small)
+            }
+            ForEach(model.pending, id: \.self) { picture in
+                PendingRow(picture: picture, model: model)
+            }
+        }
+    }
+}
+
+private struct PendingRow: View {
+    let picture: URL
+    let model: Visor
+    @State private var thumbnail: NSImage?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Group {
+                if let thumbnail {
+                    Image(nsImage: thumbnail).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Theme.tile
+                }
+            }
+            .frame(width: 64, height: 40)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            Text(picture.lastPathComponent).font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
+                .lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 12)
+            Button("Move to Trash") { model.trash(picture) }.controlSize(.small)
+            Button("Approve") { model.approve([picture]) }.controlSize(.small)
+        }
+        .padding(.vertical, 8)
+        .task(id: picture) { thumbnail = await loadThumbnail(picture, size: 128) }
     }
 }
 

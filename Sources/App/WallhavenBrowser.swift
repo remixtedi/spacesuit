@@ -317,7 +317,8 @@ private struct WallhavenPreview: View {
         saving = true
         Task {
             do {
-                _ = try await Wallhaven.download(wallpaper, to: state.visor.folder)
+                let file = try await Wallhaven.download(wallpaper, to: state.visor.folder)
+                state.visor.approve([file])
                 state.folderChanges += 1
                 dismiss()
             } catch {

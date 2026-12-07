@@ -71,10 +71,34 @@ func test_images_filters_extensions() {
     try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
     for name in ["b.JPG", "a.png", "c.heic", "notes.txt", ".hidden.jpg", "d.jpeg"] {
-        FileManager.default.createFile(atPath: dir.appendingPathComponent(name).path, contents: Data())
+        FileManager.default.createFile(atPath: dir.appendingPathComponent(name).path, contents: jpegBytes)
     }
+    FileManager.default.createFile(atPath: dir.appendingPathComponent("renamed.jpg").path, contents: Data("hello".utf8))
+    try! FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("link.jpg"),
+                                                withDestinationURL: dir.appendingPathComponent("b.JPG"))
+    try! FileManager.default.createDirectory(at: dir.appendingPathComponent("folder.png"), withIntermediateDirectories: true)
     let names = WallpaperStore.images(in: dir).map(\.lastPathComponent)
-    check(names == ["a.png", "b.JPG", "c.heic", "d.jpeg"], "got \(names)")
+    check(names == ["a.png", "b.JPG", "c.heic", "d.jpeg"], "skips renamed files, symlinks and folders, got \(names)")
+}
+
+/// The first bytes of a JPEG; looksLikeImage() reads no further.
+let jpegBytes = Data([0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1])
+
+func test_looks_like_image_reads_file_header() {
+    let dir = emptyFolder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    func file(_ name: String, _ bytes: [UInt8]) -> URL {
+        let url = dir.appendingPathComponent(name)
+        FileManager.default.createFile(atPath: url.path, contents: Data(bytes))
+        return url
+    }
+    let heic: [UInt8] = [0, 0, 0, 0x18] + Array("ftypheic".utf8)
+    let mp4: [UInt8] = [0, 0, 0, 0x18] + Array("ftypisom".utf8)
+    check(WallpaperStore.looksLikeImage(file("a.jpg", Array(jpegBytes))), "JPEG")
+    check(WallpaperStore.looksLikeImage(file("a.png", [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0])), "PNG")
+    check(WallpaperStore.looksLikeImage(file("a.heic", heic)), "HEIC")
+    check(!WallpaperStore.looksLikeImage(file("video.heic", mp4)), "an MP4 named .heic")
+    check(!WallpaperStore.looksLikeImage(file("empty.jpg", [])), "an empty file")
 }
 
 
