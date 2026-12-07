@@ -67,3 +67,64 @@ func test_rotation_is_off_until_turned_on() {
     UserDefaults.standard.removeObject(forKey: "visor.rotating")
     check(!Visor().rotating, "a fresh install doesn't touch the wallpaper")
 }
+
+/// Waits for Visor's work queue, then delivers what it posted back to the main queue.
+func drain() {
+    Visor.work.sync {}
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+}
+
+func picture(_ name: String, in dir: URL, extra: String = "") -> URL {
+    let url = dir.appendingPathComponent(name)
+    FileManager.default.createFile(atPath: url.path, contents: jpegBytes + Data((name + extra).utf8))
+    return url
+}
+
+func test_approvals_follow_file_contents() {
+    let dir = emptyFolder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let list = dir.appendingPathComponent("approved.json")
+    let a = picture("a.jpg", in: dir), b = picture("b.jpg", in: dir)
+    let approvals = Approvals(file: list)
+    try! approvals.approve([a])
+    check(approvals.isApproved(a), "approved picture")
+    check(!approvals.isApproved(b), "picture nobody approved")
+    check(Approvals(file: list).isApproved(a), "approvals survive a relaunch")
+    _ = picture("a.jpg", in: dir, extra: " swapped")
+    check(!approvals.isApproved(a), "a different file under an approved name")
+}
+
+func test_copy_into_folder_never_overwrites() {
+    let source = emptyFolder(), folder = emptyFolder()
+    defer { try? FileManager.default.removeItem(at: source); try? FileManager.default.removeItem(at: folder) }
+    let mine = picture("dusk.jpg", in: source), existing = picture("dusk.jpg", in: folder, extra: " old")
+    let text = source.appendingPathComponent("notes.jpg")
+    FileManager.default.createFile(atPath: text.path, contents: Data("hello".utf8))
+    let copied = try! Visor.copy([mine, text, existing], into: folder)
+    check(copied.map(\.lastPathComponent) == ["dusk 2.jpg", "dusk.jpg"], "renames, skips non-images, got \(copied)")
+    check(FileManager.default.contents(atPath: existing.path) == jpegBytes + Data("dusk.jpg old".utf8),
+          "the existing picture is untouched")
+}
+
+func test_approved_only_holds_back_new_pictures() {
+    let dir = emptyFolder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    UserDefaults.standard.removeObject(forKey: "visor.rotating")
+    let visor = Visor(approvals: dir.appendingPathComponent("approved.json"))
+    let folder = dir.appendingPathComponent("pictures")
+    try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    _ = picture("old.jpg", in: folder)
+    visor.folder = folder
+    visor.approvedOnly = true
+    drain()
+    check(visor.pending.isEmpty, "turning approval on approves what's already there")
+    let new = picture("new.jpg", in: folder)
+    visor.refreshPending()
+    drain()
+    check(visor.pending.map(\.lastPathComponent) == [new.lastPathComponent], "a file added outside Spacesuit waits, got \(visor.pending)")
+    visor.approve(visor.pending)
+    drain()
+    check(visor.pending.isEmpty, "approved pictures stop waiting")
+    visor.approvedOnly = false
+    UserDefaults.standard.removeObject(forKey: "visor.approvedOnly")
+}

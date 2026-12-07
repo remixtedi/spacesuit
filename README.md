@@ -19,6 +19,8 @@ Shows which desktop you're on and switches between them with no slide. Pick keyb
 
 Shows the current wallpaper, picks the next one from a folder on a timer, and puts it on every Space and display.
 It can also search safe-for-work pictures on [wallhaven.cc](https://wallhaven.cc) and save them to that folder.
+With **Only use approved pictures** on, files that land in the folder some other way (a browser download,
+a script) wait on the Visor page until you approve them or move them to the Trash.
 
 ## Requirements
 
@@ -54,6 +56,10 @@ build: after each rebuild the switch in Accessibility still looks on but no long
   all Spaces, then restarts `WallpaperAgent`. The format is undocumented, so a macOS update may break it.
   Visor is off until you turn it on. Before its first change it copies that file to
   `~/Library/Application Support/Spacesuit/`; **Restore** on the Visor page puts your old pictures back.
+  Visor only uses files whose first bytes are a JPEG, PNG or HEIC header, and skips symlinks. Approved
+  pictures are kept as SHA-256 hashes of their contents in `~/Library/Application Support/Spacesuit/Approved pictures.json`,
+  so a file swapped in under an approved name isn't used. This guards against accidents, not against
+  software running as you, which could edit that file too.
 - **Anonymous usage count.** So the developer can see how many people use Spacesuit, the app sends one
   signal a day to [TelemetryDeck](https://telemetrydeck.com) (`nom.telemetrydeck.com`, over HTTPS). The
   signal holds a random ID made only for this and nothing else: no settings, file names, device details

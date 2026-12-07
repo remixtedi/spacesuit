@@ -25,8 +25,25 @@ final class Visor {
         didSet { defaults.set(shuffle, forKey: "visor.shuffle") }
     }
     var folder: URL {
-        didSet { defaults.set(folder.path, forKey: "visor.folder") }
+        didSet {
+            defaults.set(folder.path, forKey: "visor.folder")
+            // Choosing a folder in Spacesuit approves what's in it, like turning approval on.
+            if approvedOnly { approveAll() }
+        }
     }
+    /// Only pictures approved in Spacesuit rotate; files that appear in the folder some other
+    /// way wait in `pending` until the user approves or trashes them.
+    var approvedOnly: Bool {
+        didSet {
+            defaults.set(approvedOnly, forKey: "visor.approvedOnly")
+            // Turning it on approves what's there now, so a working rotation doesn't stop.
+            if approvedOnly { approveAll() } else { refreshPending() }
+        }
+    }
+    /// Pictures in the folder waiting for approval (empty while approval is off).
+    private(set) var pending: [URL] = []
+    /// Used only on `work`.
+    @ObservationIgnored private let approvals: Approvals
     /// wallhaven.cc search and downloads. Turning it off also deletes the cached previews.
     var wallhaven: Bool {
         didSet {
@@ -48,11 +65,14 @@ final class Visor {
     static let defaultFolder = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Pictures/Wallpapers", isDirectory: true)
 
-    init() {
+    /// Tests pass a temp `approvals` file, so the user's list is never touched.
+    init(approvals: URL = Approvals.defaultFile) {
+        self.approvals = Approvals(file: approvals)
         // Off until the user turns it on: it rewrites the wallpaper settings file.
         rotating = defaults.object(forKey: "visor.rotating") as? Bool ?? false
         interval = defaults.object(forKey: "visor.interval") as? TimeInterval ?? 30 * 60
         shuffle = defaults.bool(forKey: "visor.shuffle")
+        approvedOnly = defaults.bool(forKey: "visor.approvedOnly")
         // Off until the user agrees to wallhaven.cc's terms.
         wallhaven = defaults.bool(forKey: Wallhaven.enabledKey)
         folder = defaults.string(forKey: "visor.folder").map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -80,20 +100,25 @@ final class Visor {
     private(set) var changing = false
     /// Folder reads and the WallpaperAgent restart, off the main thread: a slow folder
     /// (network, iCloud) must not stall the app, whose swipe event tap runs on it.
-    private static let work = DispatchQueue(label: "Visor")
+    static let work = DispatchQueue(label: "Visor")
 
     func next() {
         guard !changing else { return }
         changing = true
         let folder = folder, shuffle = shuffle, current = current
+        let approvedOnly = approvedOnly, approvals = approvals
         Self.work.async {
-            let images = WallpaperStore.images(in: folder)
+            var images = WallpaperStore.images(in: folder)
+            let found = !images.isEmpty
+            if approvedOnly { images = images.filter(approvals.isApproved) }
             let pick = shuffle ? WallpaperStore.pick(from: images, excluding: current)
                                : WallpaperStore.next(in: images, after: current)
             let failure: String?
             if let pick {
                 do { try WallpaperStore.set(pick); failure = nil }
                 catch { failure = "Couldn't set the wallpaper: \(error.localizedDescription)" }
+            } else if found {
+                failure = "No approved pictures in \(folder.path). Approve the new ones below, or use Add pictures."
             } else {
                 failure = "No images in \(folder.path). Add .jpg, .png or .heic files."
             }
@@ -118,6 +143,68 @@ final class Visor {
             DispatchQueue.main.async { [weak self] in
                 self?.error = failure
                 self?.current = WallpaperStore.currentImage()
+            }
+        }
+    }
+
+    func approve(_ pictures: [URL]) {
+        onWork("Couldn't approve the pictures") { _, approvals in try approvals.approve(pictures) }
+    }
+
+    /// Lists the pictures waiting for approval again (the folder may have changed in Finder).
+    func refreshPending() {
+        onWork("") { _, _ in }
+    }
+
+    func trash(_ picture: URL) {
+        onWork("Couldn't move the picture to the Trash") { _, _ in
+            try FileManager.default.trashItem(at: picture, resultingItemURL: nil)
+        }
+    }
+
+    /// Copies `pictures` into the folder and approves them. Files that aren't JPEG, PNG or
+    /// HEIC are skipped; pictures already in the folder are approved where they are.
+    func add(_ pictures: [URL]) {
+        onWork("Couldn't add the pictures") { folder, approvals in
+            try approvals.approve(try Self.copy(pictures, into: folder))
+        }
+    }
+
+    static func copy(_ pictures: [URL], into folder: URL) throws -> [URL] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try pictures.filter {
+            WallpaperStore.imageExtensions.contains($0.pathExtension.lowercased()) && WallpaperStore.looksLikeImage($0)
+        }.map { picture in
+            if picture.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL { return picture }
+            // Never overwrite: "dusk.jpg" becomes "dusk 2.jpg" if the name is taken.
+            let base = picture.deletingPathExtension().lastPathComponent, ext = picture.pathExtension
+            var target = folder.appendingPathComponent(picture.lastPathComponent)
+            var n = 2
+            while FileManager.default.fileExists(atPath: target.path) {
+                target = folder.appendingPathComponent("\(base) \(n).\(ext)")
+                n += 1
+            }
+            try FileManager.default.copyItem(at: picture, to: target)
+            return target
+        }
+    }
+
+    private func approveAll() {
+        onWork("Couldn't approve the pictures") { folder, approvals in
+            try approvals.approve(WallpaperStore.images(in: folder))
+        }
+    }
+
+    /// Runs `change` on `work` (approvals live there), then lists the pictures still waiting.
+    private func onWork(_ failureMessage: String, _ change: @escaping (URL, Approvals) throws -> Void) {
+        let folder = folder, approvedOnly = approvedOnly, approvals = approvals
+        Self.work.async {
+            var failure: String?
+            do { try change(folder, approvals) } catch { failure = "\(failureMessage): \(error.localizedDescription)" }
+            let pending = approvedOnly ? WallpaperStore.images(in: folder).filter { !approvals.isApproved($0) } : []
+            DispatchQueue.main.async { [weak self] in
+                self?.pending = pending
+                if let failure { self?.error = failure }
             }
         }
     }
