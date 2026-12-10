@@ -2,8 +2,8 @@ import Cocoa
 
 // App follow decisions: where to go when an app becomes active, and when to stay quiet.
 
-func w(_ normal: Bool, _ onScreen: Bool, _ spaces: [UInt64]) -> AppWindow {
-    AppWindow(normal: normal, onScreen: onScreen, spaces: spaces)
+func w(_ normal: Bool, _ onScreen: Bool, _ spaces: [UInt64], minimized: Bool = false) -> AppWindow {
+    AppWindow(normal: normal, onScreen: onScreen, spaces: spaces, minimized: minimized)
 }
 
 func test_follow_target_offscreen_elsewhere_goes() {
@@ -63,4 +63,21 @@ func test_overview_window_marks_mission_control() {
     check(!overviewWindowShowing([win("WindowManager", 14, screen)], displaySizes: [screen]), "spaces bar alone")
     check(!overviewWindowShowing([win("Finder", 19, screen)], displaySizes: [screen]), "other owner")
     check(!overviewWindowShowing([win("WindowManager", 19, CGSize(width: 300, height: 200))], displaySizes: [screen]), "not display-sized")
+}
+
+// Minimized windows look like windows on another desktop to CGWindowList.
+// Cmd+Tab to an app whose windows are all minimized stays and restores one here.
+func test_follow_minimized_elsewhere_stays_and_restores() {
+    let discord = [w(true, false, [3], minimized: true), w(false, false, [3])]
+    check(followTarget(windows: discord, visibleSpaces: [1]) == nil, "no jump to a minimized window's desktop")
+    check(restoresMinimized(windows: discord), "restore it here instead")
+    check(restoresMinimized(windows: [w(true, false, [], minimized: true)]), "minimized with no known desktop")
+}
+
+func test_follow_minimized_plus_real_window_goes() {
+    let windows = [w(true, false, [3], minimized: true), w(true, false, [5])]
+    check(followTarget(windows: windows, visibleSpaces: [1]) == 5, "jump to the window that is not minimized")
+    check(!restoresMinimized(windows: windows), "no restore")
+    check(!restoresMinimized(windows: []), "no windows, nothing to restore")
+    check(!restoresMinimized(windows: [w(true, true, [1])]), "visible window, nothing to restore")
 }

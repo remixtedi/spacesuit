@@ -154,9 +154,11 @@ final class Jetpack {
               followGate.allows(pid: pid, now: now, lastUserSwitch: lastUserSwitch),
               !overviewOpen(),
               // A click on a window the user can see (a PiP video, a palette) needs no switch.
-              !(clickedJustNow() && pointerInsideWindow(of: pid)),
-              let target = followTarget(windows: appWindows(pid: pid), visibleSpaces: visibleSpaces())
+              !(clickedJustNow() && pointerInsideWindow(of: pid))
         else { return }
+        let windows = appWindows(pid: pid)
+        if restoresMinimized(windows: windows) { return restoreMinimizedWindow(pid: pid) }
+        guard let target = followTarget(windows: windows, visibleSpaces: visibleSpaces()) else { return }
         // No app.activate(): the activation already under way brings the window forward.
         if switchTo(space: target) { followGate.followed(pid: pid, space: target, now: now) }
     }

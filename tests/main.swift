@@ -59,6 +59,8 @@ let tests: [(String, () -> Void)] = [
     ("test_follow_gate_echo_and_suppression", test_follow_gate_echo_and_suppression),
     ("test_follow_gate_other_app_clears_echo", test_follow_gate_other_app_clears_echo),
     ("test_follow_gate_knows_its_own_space_change", test_follow_gate_knows_its_own_space_change),
+    ("test_follow_minimized_elsewhere_stays_and_restores", test_follow_minimized_elsewhere_stays_and_restores),
+    ("test_follow_minimized_plus_real_window_goes", test_follow_minimized_plus_real_window_goes),
     ("test_overview_window_marks_mission_control", test_overview_window_marks_mission_control),
     ("test_jump_speed_is_instant_for_several_steps", test_jump_speed_is_instant_for_several_steps),
     ("test_start_index_trusts_prediction_through_a_slide", test_start_index_trusts_prediction_through_a_slide),

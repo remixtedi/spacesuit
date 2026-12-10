@@ -11,19 +11,35 @@ struct AppWindow {
     let normal: Bool
     let onScreen: Bool
     let spaces: [UInt64]
+    /// CGWindowList cannot tell a minimized window from one on another desktop; Accessibility can.
+    var minimized = false
+}
+
+// Windows we can reason about: visible, minimized, or on a known desktop.
+private func known(_ windows: [AppWindow]) -> [AppWindow] {
+    windows.filter { $0.onScreen || $0.minimized || ($0.spaces.count > 0 && $0.spaces != [0]) }
 }
 
 /// Desktop to jump to, or nil to stay. `windows` is front to back.
 func followTarget(windows: [AppWindow], visibleSpaces: Set<UInt64>) -> UInt64? {
-    let known = windows.filter { $0.onScreen || ($0.spaces.count > 0 && $0.spaces != [0]) }
+    let known = known(windows)
     let normal = known.filter(\.normal)
+    // All minimized: nothing to jump to (restoresMinimized brings one back here).
+    if !normal.isEmpty && normal.allSatisfy(\.minimized) { return nil }
     // Helper windows (Finder's desktop, menu bar items) only when there are no normal ones.
-    let group = normal.isEmpty ? known.filter { !$0.normal } : normal
+    let group = (normal.isEmpty ? known.filter { !$0.normal } : normal).filter { !$0.minimized }
     // Visible right now, or on every desktop: activation needs no switch.
     if group.contains(where: { $0.onScreen || $0.spaces.count > 1 }) { return nil }
     // Off screen but its desktop is showing: minimized or hidden, macOS stays put too.
     if group.contains(where: { visibleSpaces.contains($0.spaces[0]) }) { return nil }
     return group.first?.spaces[0]
+}
+
+/// Every normal window is minimized: un-minimize one onto the current desktop,
+/// like Cmd+Tab with Option held.
+func restoresMinimized(windows: [AppWindow]) -> Bool {
+    let normal = known(windows).filter(\.normal)
+    return !normal.isEmpty && normal.allSatisfy(\.minimized)
 }
 
 /// Keeps follow from chasing its own switch or a Ctrl+arrow switch.
@@ -72,6 +88,7 @@ func visibleSpaces() -> Set<UInt64> {
 
 /// The app's windows front to back, with the desktops each one is on.
 func appWindows(pid: pid_t) -> [AppWindow] {
+    let minimized = Set(minimizedWindows(pid: pid).map(\.id))
     let list = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
     return list.compactMap { window in
         guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
@@ -80,8 +97,36 @@ func appWindows(pid: pid_t) -> [AppWindow] {
             .takeRetainedValue() as? [NSNumber] ?? []
         return AppWindow(normal: (window[kCGWindowLayer as String] as? Int ?? 0) == 0,
                          onScreen: (window[kCGWindowIsOnscreen as String] as? Bool) ?? false,
-                         spaces: spaces.map(\.uint64Value))
+                         spaces: spaces.map(\.uint64Value), minimized: minimized.contains(id))
     }
+}
+
+// Private but long-standing: the window-server ID behind an Accessibility window.
+@_silgen_name("_AXUIElementGetWindow")
+func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+/// The app's minimized windows, front to back, through Accessibility.
+func minimizedWindows(pid: pid_t) -> [(id: CGWindowID, element: AXUIElement)] {
+    let app = AXUIElementCreateApplication(pid)
+    // A hung app must not freeze Cmd+Tab for the default 6 s.
+    AXUIElementSetMessagingTimeout(app, 0.3)
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+          let windows = value as? [AXUIElement] else { return [] }
+    return windows.compactMap { window in
+        var flag: CFTypeRef?
+        var id = CGWindowID(0)
+        guard AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &flag) == .success,
+              flag as? Bool == true,
+              _AXUIElementGetWindow(window, &id) == .success else { return nil }
+        return (id, window)
+    }
+}
+
+/// Un-minimizes the app's frontmost minimized window onto the current desktop.
+func restoreMinimizedWindow(pid: pid_t) {
+    guard let window = minimizedWindows(pid: pid).first?.element else { return }
+    AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
 }
 
 /// Mission Control or App Exposé is showing. It navigates on its own; a switch from
