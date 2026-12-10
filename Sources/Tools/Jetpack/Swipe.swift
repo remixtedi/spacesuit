@@ -270,7 +270,36 @@ func switchSpace(right: Bool) {
     }
     guard let target = nextIndex(current: current, count: info.ids.count, right: right) else { return }
     postSwitchGesture(right: right)
+    lastUserSwitch = Date()
     predictedIndex = target
     predictedDisplay = info.display
     predictionTime = Date()
+}
+
+// MARK: - Jump to a given desktop (app follow)
+
+// Signed steps from `current` to `target` within one display's list (positive is
+// right), or nil when the target is not on this display.
+func jumpPlan(ids: [UInt64], current: Int, target: UInt64) -> Int? {
+    ids.firstIndex(of: target).map { $0 - current }
+}
+
+// Last Ctrl+arrow or swipe switch. App follow stays quiet right after one, so it
+// never chases the app that macOS activates on the new desktop. Jumps made by
+// switchTo(space:) do not stamp it, so a quick second Cmd+Tab still follows.
+var lastUserSwitch = Date.distantPast
+
+/// Switches to `space` on the cursor's display. Returns whether gestures were posted.
+/// A target on another display is left to macOS.
+func switchTo(space: UInt64) -> Bool {
+    guard let info = spaceInfo(),
+          let steps = jumpPlan(ids: info.ids, current: info.currentIndex, target: space),
+          steps != 0 else { return false }
+    // shortcut: steps are posted back to back. Fine on 27; on 26 Space Rabbit waits
+    // for the second-to-last desktop to land first. Add that wait if 26 overshoots.
+    for _ in 0..<abs(steps) { postSwitchGesture(right: steps > 0) }
+    predictedIndex = info.currentIndex + steps
+    predictedDisplay = info.display
+    predictionTime = Date()
+    return true
 }

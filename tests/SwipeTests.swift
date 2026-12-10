@@ -67,3 +67,14 @@ func test_augmented_end_carries_speed() {
     let instant = makeAugmentedDockEvent(.ended, right: true)!
     check(abs(instant.getDoubleValueField(fieldSwipeVelocityX)) == 9999, "instant end velocity 9999")
 }
+
+func test_jump_plan() {
+    let ids: [UInt64] = [10, 11, 12, 13]
+    check(jumpPlan(ids: ids, current: 0, target: 13) == 3, "three right")
+    check(jumpPlan(ids: ids, current: 3, target: 11) == -2, "two left")
+    check(jumpPlan(ids: ids, current: 2, target: 12) == 0, "already there")
+}
+
+func test_jump_plan_target_elsewhere_is_nil() {
+    check(jumpPlan(ids: [10, 11], current: 0, target: 99) == nil, "target on another display")
+}
