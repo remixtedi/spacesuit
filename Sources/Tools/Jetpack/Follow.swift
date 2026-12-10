@@ -173,9 +173,3 @@ func pointerInsideWindow(of pid: pid_t) -> Bool {
         return rect.contains(point)
     }
 }
-
-/// A mouse button went down in the last half second.
-func clickedJustNow() -> Bool {
-    let since = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
-    return min(since(.leftMouseDown), since(.rightMouseDown)) < 0.5
-}

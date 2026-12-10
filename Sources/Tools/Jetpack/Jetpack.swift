@@ -184,8 +184,10 @@ final class Jetpack {
               activeSpaceID() == settledSpace,
               followGate.allows(pid: pid, now: now, lastUserSwitch: lastUserSwitch),
               !overviewOpen(),
-              // A click on a window the user can see (a PiP video, a palette) needs no switch.
-              !(clickedJustNow() && pointerInsideWindow(of: pid))
+              // The pointer is on a window of this app the user can see (a PiP video, a
+              // palette): they clicked it, so no switch. Not gated on click timing: clicks
+              // on Ardia's PiP never update the session's last-mouse-down time.
+              !pointerInsideWindow(of: pid)
         else { return }
         let windows = appWindows(pid: pid)
         if restoresMinimized(windows: windows) { return restoreMinimizedWindow(pid: pid) }
