@@ -22,6 +22,14 @@ func SLSGetActiveSpace(_ cid: CGSConnectionID) -> UInt64
 func SLSCopySpacesForWindows(_ cid: CGSConnectionID, _ mask: Int32,
                              _ windows: CFArray) -> Unmanaged<CFArray>?
 
+// Spaces matching a mask; used to spot Mission Control's own Space.
+@_silgen_name("SLSCopySpaces")
+func SLSCopySpaces(_ cid: CGSConnectionID, _ mask: Int32) -> Unmanaged<CFArray>?
+
+// Internal name of an OS-managed Space, e.g. "mission-control" or "show-front".
+@_silgen_name("SLSSpaceCopyName")
+func SLSSpaceCopyName(_ cid: CGSConnectionID, _ sid: UInt64) -> Unmanaged<CFString>?
+
 let cid = SLSMainConnectionID()
 
 func activeSpaceID() -> UInt64 { SLSGetActiveSpace(cid) }

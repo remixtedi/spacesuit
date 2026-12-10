@@ -30,9 +30,12 @@ func followTarget(windows: [AppWindow], visibleSpaces: Set<UInt64>) -> UInt64? {
 struct FollowGate {
     static let echoWindow: TimeInterval = 0.3
     static let afterUserSwitch: TimeInterval = 0.3
+    // activeSpaceDidChange arrives only once the switch settles, slides included.
+    static let ownLanding: TimeInterval = 1.5
 
     private var lastPid: pid_t = -1
     private var lastFollow = Date.distantPast
+    private var lastTarget: UInt64 = 0
 
     mutating func allows(pid: pid_t, now: Date, lastUserSwitch: Date) -> Bool {
         // macOS can announce the app again once our switch settles. Any other app
@@ -45,8 +48,68 @@ struct FollowGate {
         return now.timeIntervalSince(lastUserSwitch) > Self.afterUserSwitch
     }
 
-    mutating func followed(pid: pid_t, now: Date) {
+    mutating func followed(pid: pid_t, space: UInt64, now: Date) {
         lastPid = pid
         lastFollow = now
+        lastTarget = space
     }
+
+    /// A desktop change that is follow's own landing. Every other change counts as
+    /// the user's, so follow does not chase the app macOS activates there.
+    func isOwnSpaceChange(to space: UInt64, now: Date) -> Bool {
+        space == lastTarget && now.timeIntervalSince(lastFollow) <= Self.ownLanding
+    }
+}
+
+// MARK: - Live reads
+
+/// Desktop showing on each display right now.
+func visibleSpaces() -> Set<UInt64> {
+    let displays = SLSCopyManagedDisplaySpaces(cid)?.takeRetainedValue() as? [[String: Any]] ?? []
+    return Set(displays.compactMap { ($0["Current Space"] as? [String: Any])?["id64"] as? NSNumber }
+        .map(\.uint64Value))
+}
+
+/// The app's windows front to back, with the desktops each one is on.
+func appWindows(pid: pid_t) -> [AppWindow] {
+    let list = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.compactMap { window in
+        guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+              let id = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { return nil }
+        let spaces = SLSCopySpacesForWindows(cid, 0x7, [NSNumber(value: id)] as CFArray)?
+            .takeRetainedValue() as? [NSNumber] ?? []
+        return AppWindow(normal: (window[kCGWindowLayer as String] as? Int ?? 0) == 0,
+                         onScreen: (window[kCGWindowIsOnscreen as String] as? Bool) ?? false,
+                         spaces: spaces.map(\.uint64Value))
+    }
+}
+
+/// Mission Control or App Exposé is showing. It navigates on its own; a switch from
+/// us would land back where it started.
+func overviewOpen() -> Bool {
+    let spaces = SLSCopySpaces(cid, 1 | 8)?.takeRetainedValue() as? [NSNumber] ?? []
+    return spaces.contains { space in
+        let name = SLSSpaceCopyName(cid, space.uint64Value)?.takeRetainedValue() as String?
+        return name == "mission-control" || name == "show-front"
+    }
+}
+
+/// The pointer is over one of the app's visible windows, at any layer.
+func pointerInsideWindow(of pid: pid_t) -> Bool {
+    guard let point = CGEvent(source: nil)?.location,
+          let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+    else { return false }
+    return list.contains { window in
+        guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+              (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+              let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
+        return rect.contains(point)
+    }
+}
+
+/// A mouse button went down in the last half second.
+func clickedJustNow() -> Bool {
+    let since = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
+    return min(since(.leftMouseDown), since(.rightMouseDown)) < 0.5
 }

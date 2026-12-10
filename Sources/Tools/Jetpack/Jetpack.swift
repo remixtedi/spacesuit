@@ -15,6 +15,7 @@ final class Jetpack {
     var swipe: Bool { didSet { save(swipe, "jetpack.swipe"); apply() } }
     var stayOnEmptyDesktops: Bool { didSet { save(stayOnEmptyDesktops, "jetpack.stayOnEmpty"); apply() } }
     var turnOffSystemShortcuts: Bool { didSet { save(turnOffSystemShortcuts, "jetpack.systemShortcutsOff"); apply() } }
+    var follow: Bool { didSet { save(follow, "jetpack.follow") } }
     var speed: JetpackSpeed { didSet { defaults.set(speed.rawValue, forKey: "jetpack.speed"); apply() } }
 
     /// Accessibility permission, re-checked every 2 s so a grant or a removal shows up.
@@ -34,6 +35,7 @@ final class Jetpack {
     private let systemShortcutsOn: () -> Bool
     private var trustTimer: Timer?
     private var prompted = false
+    private var followGate = FollowGate()
 
     /// `setShortcutsOff` changes macOS's own Ctrl+arrow shortcuts and `shortcutsOn` reads them; tests pass fakes.
     init(setShortcutsOff: @escaping (Bool) -> Void = { setCtrlArrowShortcuts(enabled: !$0) },
@@ -46,6 +48,7 @@ final class Jetpack {
         swipe = bool("jetpack.swipe")
         stayOnEmptyDesktops = bool("jetpack.stayOnEmpty")
         turnOffSystemShortcuts = bool("jetpack.systemShortcutsOff")
+        follow = bool("jetpack.follow")
         speed = JetpackSpeed.stored(UserDefaults.standard.object(forKey: "jetpack.speed"))
     }
 
@@ -53,6 +56,12 @@ final class Jetpack {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.activeSpaceChanged() }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            self?.appActivated(pid: app.processIdentifier)
+        }
         trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkTrust() }
         refreshDesktops()
         // The live state may not match the saved flag (a crash, then a new login), so
@@ -124,6 +133,8 @@ final class Jetpack {
     // there is nothing to follow. Needs activation policy .accessory.
     private func activeSpaceChanged() {
         refreshDesktops()
+        // Covers slides and landings that end after switchSpace's own stamp.
+        if !followGate.isOwnSpaceChange(to: activeSpaceID(), now: Date()) { lastUserSwitch = Date() }
         if running && stayOnEmptyDesktops && !spaceHasWindows(activeSpaceID()) {
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -131,6 +142,23 @@ final class Jetpack {
 
     func refreshDesktops() {
         desktops = desktopStrip()
+    }
+
+    // MARK: - App follow
+
+    // Cheap checks first; the window census runs only when it might lead somewhere.
+    private func appActivated(pid: pid_t) {
+        let now = Date()
+        // Spacesuit itself activates on empty desktops (stayOnEmptyDesktops); never chase our own window.
+        guard running && follow, pid != getpid(),
+              followGate.allows(pid: pid, now: now, lastUserSwitch: lastUserSwitch),
+              !overviewOpen(),
+              // A click on a window the user can see (a PiP video, a palette) needs no switch.
+              !(clickedJustNow() && pointerInsideWindow(of: pid)),
+              let target = followTarget(windows: appWindows(pid: pid), visibleSpaces: visibleSpaces())
+        else { return }
+        // No app.activate(): the activation already under way brings the window forward.
+        if switchTo(space: target) { followGate.followed(pid: pid, space: target, now: now) }
     }
 
     // MARK: - Ctrl+Left / Ctrl+Right hotkey

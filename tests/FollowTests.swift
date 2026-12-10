@@ -30,7 +30,7 @@ func test_follow_target_no_normal_windows_uses_others() {
 
 func test_follow_gate_echo_and_suppression() {
     var gate = FollowGate(); let t = Date()
-    gate.followed(pid: 42, now: t)
+    gate.followed(pid: 42, space: 5, now: t)
     check(!gate.allows(pid: 42, now: t + 0.2, lastUserSwitch: .distantPast), "echo of own follow")
     check(gate.allows(pid: 42, now: t + 0.4, lastUserSwitch: .distantPast), "after echo window")
     check(!gate.allows(pid: 7, now: t + 1, lastUserSwitch: t + 0.8), "right after Ctrl+arrow")
@@ -38,7 +38,15 @@ func test_follow_gate_echo_and_suppression() {
 
 func test_follow_gate_other_app_clears_echo() {
     var gate = FollowGate(); let t = Date()
-    gate.followed(pid: 42, now: t)
+    gate.followed(pid: 42, space: 5, now: t)
     check(gate.allows(pid: 7, now: t + 0.1, lastUserSwitch: .distantPast), "other app allowed")
     check(gate.allows(pid: 42, now: t + 0.2, lastUserSwitch: .distantPast), "echo cleared by other app")
+}
+
+func test_follow_gate_knows_its_own_space_change() {
+    var gate = FollowGate(); let t = Date()
+    gate.followed(pid: 42, space: 5, now: t)
+    check(gate.isOwnSpaceChange(to: 5, now: t + 1), "follow's own landing")
+    check(!gate.isOwnSpaceChange(to: 6, now: t + 1), "another desktop")
+    check(!gate.isOwnSpaceChange(to: 5, now: t + 2), "too late to be ours")
 }

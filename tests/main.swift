@@ -58,6 +58,7 @@ let tests: [(String, () -> Void)] = [
     ("test_follow_target_no_normal_windows_uses_others", test_follow_target_no_normal_windows_uses_others),
     ("test_follow_gate_echo_and_suppression", test_follow_gate_echo_and_suppression),
     ("test_follow_gate_other_app_clears_echo", test_follow_gate_other_app_clears_echo),
+    ("test_follow_gate_knows_its_own_space_change", test_follow_gate_knows_its_own_space_change),
     ("test_never_restores_shortcuts_it_did_not_turn_off", test_never_restores_shortcuts_it_did_not_turn_off),
     ("test_restores_shortcuts_it_turned_off_once", test_restores_shortcuts_it_turned_off_once),
     ("test_leaves_shortcuts_the_user_turned_off", test_leaves_shortcuts_the_user_turned_off),
