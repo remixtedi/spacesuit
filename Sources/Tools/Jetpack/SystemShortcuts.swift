@@ -23,6 +23,7 @@ func ctrlArrowShortcutsOn() -> Bool {
 /// Turning off remembers which of the two were on, so turning on gives back only those:
 /// a shortcut the user had switched off stays off.
 func setCtrlArrowShortcuts(enabled: Bool) {
+    if isTestBuild { fatalError("tests must pass Jetpack(setShortcutsOff:) a fake; this changes the real shortcuts") }
     let key = "jetpack.systemShortcutsWeTurnedOff"
     let both: [Int] = [79, 81]
     if enabled {

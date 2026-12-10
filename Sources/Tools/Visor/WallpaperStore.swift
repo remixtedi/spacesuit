@@ -6,11 +6,11 @@ import Foundation
 /// picture. One image stored under AllSpacesAndDisplays, with no per-display or per-Space
 /// overrides, makes every Space show the same picture.
 enum WallpaperStore {
-    static let file = FileManager.default.homeDirectoryForCurrentUser
+    static let file = userHome
         .appendingPathComponent("Library/Application Support/com.apple.wallpaper/Store/Index.plist")
 
     /// The settings file as it was before Visor's first change, for restore().
-    static let backup = FileManager.default.homeDirectoryForCurrentUser
+    static let backup = userHome
         .appendingPathComponent("Library/Application Support/Spacesuit/Wallpaper Index backup.plist")
 
     static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic"]
@@ -147,6 +147,8 @@ enum WallpaperStore {
 
     // WallpaperAgent doesn't notice the file change; restarting it (launchd relaunches it) does.
     private static func restartAgent() throws {
+        // The test build's store is a temp file (see Home.swift): restarting the real agent would only flash the desktop.
+        if isTestBuild { return }
         let killall = Process()
         killall.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
         killall.arguments = ["WallpaperAgent"]

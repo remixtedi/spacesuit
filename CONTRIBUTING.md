@@ -41,7 +41,7 @@ scripts/            build.sh, make-icon.sh
 1. Fork the repo and create a branch from `main`.
 2. Keep the change focused: one fix or feature per pull request.
 3. Add a test for new logic in `Sources/Tools/`. Tests are plain functions that call `check(_:_:)`.
-   Add each new test to the `tests` array in `tests/main.swift`, or it will not run.
+   Add each new test to the `tests` array in `tests/main.swift`; `--test` fails if you forget.
 4. Run `scripts/build.sh --test`. It must end with `all tests passed`.
 5. For UI changes, run `scripts/build.sh --snapshot` and open `build/Snapshot.app`. It renders every
    page in light and dark mode to PNGs (set `SPACESUIT_SNAPSHOT_DIR` to choose the folder), without
@@ -54,6 +54,10 @@ scripts/            build.sh, make-icon.sh
   `SettingsRow(title:)` or `.searchTarget("…")` on the page it opens. Renaming a setting means updating
   both. `scripts/build.sh --test` fails otherwise.
 - **Hardened runtime:** the app must stay signed with the hardened runtime. `build.sh` fails if it isn't.
+- **Tests stay off the real system:** the test build points home paths into a temp folder and stops
+  if a test changes the real Ctrl+arrow shortcuts or sends a usage signal.
+- **Settings keys** start with the tool's name (`jetpack.`, `visor.`, `usage.`).
+- **App icon:** after changing `Sources/App/Helmet.swift`, run `scripts/make-icon.sh` and commit `Resources/`.
 
 ### Things to be careful with
 
@@ -61,10 +65,6 @@ scripts/            build.sh, make-icon.sh
   undocumented wallpaper file. Say which macOS versions you tested on.
 - **Never leave the user's system broken.** Changes to system shortcuts or the wallpaper must be
   reversible and must not outlive the app (see `SystemShortcuts.swift` and `WallpaperStore.swift`).
-- **Tests must not touch the real system.** No real wallpaper changes, no real shortcut changes. Use the
-  existing fakes and empty folders.
-- **App icon.** `build.sh` only copies `Resources/AppIcon.icns`. After changing `Sources/App/Helmet.swift`,
-  run `scripts/make-icon.sh` and commit the new `.icns`.
 
 ## Style
 
