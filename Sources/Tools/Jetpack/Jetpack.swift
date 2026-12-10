@@ -34,8 +34,26 @@ final class Jetpack {
     private let applySystemShortcutsOff: (Bool) -> Void
     private let systemShortcutsOn: () -> Bool
     private var trustTimer: Timer?
+    // Invisible 1-pixel window the yank guard puts on an empty desktop. Activating an
+    // app pulls you to its windows unless it has one here, and Spacesuit's Settings
+    // window may be open on another desktop.
+    @ObservationIgnored private lazy var anchor: NSPanel = {
+        let panel = AnchorPanel(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
+                                styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        // Joins the desktop that is showing, not the one it last sat on.
+        panel.collectionBehavior = [.moveToActiveSpace, .ignoresCycle]
+        return panel
+    }()
     private var prompted = false
     private var followGate = FollowGate()
+    // Desktop as of the last activeSpaceDidChange we handled.
+    private var settledSpace: UInt64 = 0
 
     /// `setShortcutsOff` changes macOS's own Ctrl+arrow shortcuts and `shortcutsOn` reads them; tests pass fakes.
     init(setShortcutsOff: @escaping (Bool) -> Void = { setCtrlArrowShortcuts(enabled: !$0) },
@@ -56,6 +74,11 @@ final class Jetpack {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.activeSpaceChanged() }
+        // Once another app is in front the anchor has done its job; left behind, it
+        // would stop Settings from bringing you to its window.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.anchor.orderOut(nil) }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -64,6 +87,7 @@ final class Jetpack {
         }
         trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkTrust() }
         refreshDesktops()
+        settledSpace = activeSpaceID()
         // The live state may not match the saved flag (a crash, then a new login), so
         // give the keys back first; apply() turns them off again if it should.
         setSystemShortcutsOff(false)
@@ -132,11 +156,15 @@ final class Jetpack {
     // the moment we land on an empty Space stops it: we have no windows on it, so
     // there is nothing to follow. Needs activation policy .accessory.
     private func activeSpaceChanged() {
+        settledSpace = activeSpaceID()
         refreshDesktops()
+        anchor.orderOut(nil)
         // Covers slides and landings that end after switchSpace's own stamp.
         if !followGate.isOwnSpaceChange(to: activeSpaceID(), now: Date()) { lastUserSwitch = Date() }
         if running && stayOnEmptyDesktops && !spaceHasWindows(activeSpaceID()) {
+            anchor.orderFrontRegardless()
             NSApp.activate(ignoringOtherApps: true)
+            anchor.makeKey()
         }
     }
 
@@ -151,6 +179,9 @@ final class Jetpack {
         let now = Date()
         // Spacesuit itself activates on empty desktops (stayOnEmptyDesktops); never chase our own window.
         guard running && follow, pid != getpid(),
+              // Landing on a desktop, macOS activates some app before it tells us the
+              // desktop changed. That activation is macOS's, not a Cmd+Tab: never chase it.
+              activeSpaceID() == settledSpace,
               followGate.allows(pid: pid, now: now, lastUserSwitch: lastUserSwitch),
               !overviewOpen(),
               // A click on a window the user can see (a PiP video, a palette) needs no switch.
@@ -213,6 +244,11 @@ final class Jetpack {
         if let tap = swipeTap { CGEvent.tapEnable(tap: tap, enable: on) }
         if !on { resetSwipeState() }
     }
+}
+
+private final class AnchorPanel: NSPanel {
+    // Borderless panels refuse key status by default; the anchor must hold it.
+    override var canBecomeKey: Bool { true }
 }
 
 let hotKeySignature = OSType(0x5348_4F50) // 'SHOP'

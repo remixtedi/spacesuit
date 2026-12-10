@@ -47,6 +47,11 @@ scripts/make-icon.sh          # regenerate Resources/AppIcon.icns from Sources/A
   - `Follow.swift` (app follow, technique from Space Rabbit): pure `followTarget` and `FollowGate`
     decide; `Jetpack.appActivated` reads windows and calls `switchTo(space:)`. Every desktop change
     follow did not cause stamps `lastUserSwitch`, so follow never chases macOS's own activation.
+    An activation that arrives before `activeSpaceDidChange` (`settledSpace` differs) is macOS's own
+    landing activation and is never followed.
+  - The empty-desktop yank guard checks on-screen windows only (hidden, minimized and closed windows
+    still report their old desktop) and puts an invisible key `AnchorPanel` there before activating
+    Spacesuit, so an open Settings window on another desktop cannot pull the user back.
   - `Jetpack.swift` wires Carbon hotkeys (⌃←/⌃→) and a swipe event tap to `switchSpace`. It also polls
     Accessibility trust. macOS reads trust at process start, so a new grant needs a relaunch
     (`AppState.relaunch()`).
