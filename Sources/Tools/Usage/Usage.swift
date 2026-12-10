@@ -39,6 +39,7 @@ enum Usage {
     }
 
     static func sendIfDue(now: Date = Date()) {
+        if isTestBuild { fatalError("tests must never send a usage signal") }
         let defaults = UserDefaults.standard
         let today = day(now)
         guard enabled, defaults.string(forKey: lastSentKey) != today else { return }

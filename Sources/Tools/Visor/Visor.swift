@@ -62,7 +62,7 @@ final class Visor {
 
     private var timer: Timer?
 
-    static let defaultFolder = FileManager.default.homeDirectoryForCurrentUser
+    static let defaultFolder = userHome
         .appendingPathComponent("Pictures/Wallpapers", isDirectory: true)
 
     /// Tests pass a temp `approvals` file, so the user's list is never touched.

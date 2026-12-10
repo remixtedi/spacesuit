@@ -19,4 +19,6 @@ for s in 16 32 128 256 512; do
 done
 mkdir -p Resources
 iconutil -c icns "$set" -o Resources/AppIcon.icns
+# build.sh --test checks this, so a changed helmet cannot ship with the old icon.
+cat Sources/App/Helmet.swift Sources/App/Theme.swift scripts/make-icon.swift | shasum -a 256 | cut -d' ' -f1 > Resources/AppIcon.icns.source
 echo "Wrote Resources/AppIcon.icns"

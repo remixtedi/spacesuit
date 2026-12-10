@@ -70,7 +70,9 @@ let tests: [(String, () -> Void)] = [
     ("test_swipe_end_without_motion_stops_tracking", test_swipe_end_without_motion_stops_tracking),
 ]
 
-for (name, run) in tests {
+// `scripts/build.sh --test <text>` runs only the tests whose name contains <text>.
+let filter = CommandLine.arguments.dropFirst().first
+for (name, run) in tests where filter.map(name.contains) ?? true {
     let before = failures
     run()
     print(failures == before ? "ok   \(name)" : "FAIL \(name)")

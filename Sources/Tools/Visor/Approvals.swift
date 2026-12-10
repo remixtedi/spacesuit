@@ -6,7 +6,7 @@ import Foundation
 /// folder, a script dropping files there), not against software running as the user, which
 /// could edit this file too. Not thread-safe: Visor uses it only on its work queue.
 final class Approvals {
-    static let defaultFile = FileManager.default.homeDirectoryForCurrentUser
+    static let defaultFile = userHome
         .appendingPathComponent("Library/Application Support/Spacesuit/Approved pictures.json")
 
     let file: URL

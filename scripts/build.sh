@@ -4,29 +4,52 @@
 #   scripts/build.sh              build the app
 #   scripts/build.sh --install    build the app, copy it to /Applications (or $INSTALL_DIR)
 #                                 and open it, quitting a running copy first
-#   scripts/build.sh --test       build and run the unit tests
+#   scripts/build.sh --test [name]  build and run the unit tests (only those whose name
+#                                 contains `name`, if given), then the repo checks below
 #   scripts/build.sh --snapshot   build build/Snapshot.app, which renders every pane to
 #                                 PNGs in $SPACESUIT_SNAPSHOT_DIR and quits (dev only)
+# Neither --test nor --snapshot rebuilds build/Spacesuit.app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # SkyLight (private) only at link time: on the compiler path it hides public modules such as QuickLook's.
 SWIFTC=(swiftc -O -swift-version 5 -Xlinker -F/System/Library/PrivateFrameworks -framework SkyLight -target "$(uname -m)-apple-macos26.0")
 mkdir -p build
+# What Resources/AppIcon.icns is drawn from.
+icon_source_hash() { cat Sources/App/Helmet.swift Sources/App/Theme.swift scripts/make-icon.swift | shasum -a 256 | cut -d' ' -f1; }
 
 if [ "${1:-}" = "--test" ]; then
     # The UI-free tool logic plus the tests (tests/main.swift is their entry point).
-    "${SWIFTC[@]}" Sources/Tools/*/*.swift tests/*.swift -o build/spacesuit-tests
-    build/spacesuit-tests
+    # -D TESTS: real home paths point into a temp folder, and calls that change the real
+    # system (wallpaper agent, Ctrl+arrow shortcuts, usage signal) crash the test run.
+    "${SWIFTC[@]}" -D TESTS Sources/Tools/*/*.swift tests/*.swift -o build/spacesuit-tests
+    build/spacesuit-tests "${@:2}"
+    fail() { echo "FAIL $*"; exit 1; }
+    # Every test function is listed in tests/main.swift; an unlisted one never runs.
+    unlisted=$(comm -23 <(grep -ohE '^func test_[A-Za-z0-9_]+' tests/*.swift | sed 's/^func //' | sort -u) \
+                        <(grep -oE '\("test_[A-Za-z0-9_]+"' tests/main.swift | tr -d '("' | sort -u))
+    [ -z "$unlisted" ] || fail "tests missing from the tests array in tests/main.swift:" $unlisted
+    # Sources/Tools is compiled into the tests without Sources/App, so it stays UI-free.
+    ! grep -ln '^import SwiftUI' Sources/Tools/*/*.swift || fail "Sources/Tools must not import SwiftUI"
+    # Each tool keeps its settings under its own prefix (jetpack.*, visor.*, usage.*).
+    for dir in Sources/Tools/*/; do
+        tool=$(basename "$dir" | tr '[:upper:]' '[:lower:]')
+        keys=$(grep -hE 'efaults|save\(|bool\(|Key = ' "$dir"*.swift | grep -oE '(forKey: |Key = |save\([a-zA-Z]+, |bool\()"[^"]+"' | grep -oE '"[^"]+"' || true)
+        bad=$(grep -v "^\"$tool\." <<< "$keys" || true)
+        [ -z "$bad" ] || fail "settings keys in $dir must start with $tool.:" $bad
+    done
+    # The committed icon was made from the current helmet (scripts/make-icon.sh records this).
+    [ "$(icon_source_hash)" = "$(cat Resources/AppIcon.icns.source)" ] ||
+        fail "Sources/App/Helmet.swift, Theme.swift or scripts/make-icon.swift changed: run scripts/make-icon.sh and commit Resources/"
     # Every search entry must point at a setting on the page it opens
     # (a SettingsRow title or a searchTarget id in that page's *Pane.swift).
     entries=$(grep -o 'SearchItem(title: "[^"]*", location: "[^"][^"]*", pane: \.[a-z]*' Sources/App/SettingsView.swift |
         sed -E 's/SearchItem\(title: "([^"]*)".*pane: \.([a-z]*)/\2 \1/' || true)
-    [ -n "$entries" ] || { echo "FAIL found no search entries in Sources/App/SettingsView.swift"; exit 1; }
+    [ -n "$entries" ] || fail "found no search entries in Sources/App/SettingsView.swift"
     while read -r pane title; do
         file=$(ls Sources/App/*Pane.swift | grep -i "/${pane}Pane.swift" || true)
         [ -n "$file" ] && grep -qF -e "SettingsRow(title: \"$title\"" -e "searchTarget(\"$title\")" "$file" ||
-            { echo "FAIL search entry \"$title\" has no setting on the $pane page"; exit 1; }
+            fail "search entry \"$title\" has no setting on the $pane page"
     done <<< "$entries"
     echo "search entries all point at settings on their page ($(wc -l <<< "$entries" | tr -d ' '))"
     exit 0
@@ -75,6 +98,7 @@ TIMESTAMP=$([[ "$IDENTITY" == "Developer ID"* ]] && echo --timestamp || true)
 codesign --force --options runtime ${TIMESTAMP} --sign "${IDENTITY:--}" "$APP"
 [[ "$(codesign -dv "$APP" 2>&1)" == *"flags="*"runtime)"* ]] || { echo "FAIL $APP is not signed with the hardened runtime"; exit 1; }
 echo "Built $APP (signed: ${IDENTITY:-ad-hoc})"
+[ -n "$IDENTITY" ] || echo "Ad-hoc signed: macOS drops the Accessibility grant on every rebuild. Reset it with: tccutil reset Accessibility $BUNDLE_ID"
 
 if [ "${1:-}" = "--install" ]; then
     DEST="${INSTALL_DIR:-/Applications}/Spacesuit.app"
