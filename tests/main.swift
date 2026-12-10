@@ -47,6 +47,8 @@ let tests: [(String, () -> Void)] = [
     ("test_augment_header", test_augment_header),
     ("test_postedSign_naturalOff", test_postedSign_naturalOff),
     ("test_clamp_and_prediction", test_clamp_and_prediction),
+    ("test_speed_map", test_speed_map),
+    ("test_augmented_end_carries_speed", test_augmented_end_carries_speed),
     ("test_never_restores_shortcuts_it_did_not_turn_off", test_never_restores_shortcuts_it_did_not_turn_off),
     ("test_restores_shortcuts_it_turned_off_once", test_restores_shortcuts_it_turned_off_once),
     ("test_leaves_shortcuts_the_user_turned_off", test_leaves_shortcuts_the_user_turned_off),

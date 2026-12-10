@@ -47,3 +47,23 @@ func test_clamp_and_prediction() {
     check(nextIndex(current: 0, count: 6, right: false) == nil, "first + left -> nothing")
     check(nextIndex(current: 3, count: 6, right: false) == 2, "middle + left -> previous")
 }
+
+func test_speed_map() {
+    check(JetpackSpeed.fast.slideVelocity == 40 && JetpackSpeed.faster.slideVelocity == 60
+          && JetpackSpeed.fastest.slideVelocity == 80 && JetpackSpeed.instant.slideVelocity == nil, "velocities")
+    check(JetpackSpeed.stored(nil) == .instant, "missing -> instant")
+    check(JetpackSpeed.stored(7) == .instant && JetpackSpeed.stored(-1) == .instant, "out of range -> instant")
+    check(JetpackSpeed.stored("fast") == .instant, "wrong type -> instant")
+    check(JetpackSpeed.stored(0) == .fast, "0 -> fast")
+}
+
+func test_augmented_end_carries_speed() {
+    defer { switchSpeed = .instant }
+    switchSpeed = .fast
+    let end = makeAugmentedDockEvent(.ended, right: true)!
+    check(abs(end.getDoubleValueField(fieldSwipeVelocityX)) == 40, "fast end velocity 40")
+    check(abs(abs(end.getDoubleValueField(fieldSwipeProgress)) - 0.1) < 1e-6, "progress unchanged at slide speed")
+    switchSpeed = .instant
+    let instant = makeAugmentedDockEvent(.ended, right: true)!
+    check(abs(instant.getDoubleValueField(fieldSwipeVelocityX)) == 9999, "instant end velocity 9999")
+}

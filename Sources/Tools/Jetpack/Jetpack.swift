@@ -15,6 +15,7 @@ final class Jetpack {
     var swipe: Bool { didSet { save(swipe, "jetpack.swipe"); apply() } }
     var stayOnEmptyDesktops: Bool { didSet { save(stayOnEmptyDesktops, "jetpack.stayOnEmpty"); apply() } }
     var turnOffSystemShortcuts: Bool { didSet { save(turnOffSystemShortcuts, "jetpack.systemShortcutsOff"); apply() } }
+    var speed: JetpackSpeed { didSet { defaults.set(speed.rawValue, forKey: "jetpack.speed"); apply() } }
 
     /// Accessibility permission, re-checked every 2 s so a grant or a removal shows up.
     private(set) var trusted = AXIsProcessTrusted()
@@ -45,6 +46,7 @@ final class Jetpack {
         swipe = bool("jetpack.swipe")
         stayOnEmptyDesktops = bool("jetpack.stayOnEmpty")
         turnOffSystemShortcuts = bool("jetpack.systemShortcutsOff")
+        speed = JetpackSpeed.stored(UserDefaults.standard.object(forKey: "jetpack.speed"))
     }
 
     func start() {
@@ -68,6 +70,7 @@ final class Jetpack {
 
     private func apply() {
         let on = running
+        switchSpeed = speed
         let hotKeys = setHotKeys(on && keyboard)
         setSwipe(on && swipe)
         // Only while our hotkey can take over; otherwise Ctrl+arrow would do nothing.
