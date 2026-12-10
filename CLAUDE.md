@@ -42,7 +42,11 @@ scripts/make-icon.sh          # regenerate Resources/AppIcon.icns from Sources/A
 - **Jetpack** (`Sources/Tools/Jetpack/`), ported from noswoosh (see `NOTICE`):
   - `Spaces.swift` reads Spaces through private SkyLight calls declared with `@_silgen_name`.
   - `Swipe.swift` posts a synthetic Dock swipe through undocumented `CGEvent` fields. The payload layout
-    differs on macOS 27.
+    differs on macOS 27. `switchSpeed` (set from `Jetpack.speed`) picks the terminal velocity: 40/60/80
+    slide, nil keeps the instant recipe. `switchTo(space:)` jumps several desktops on the cursor's display.
+  - `Follow.swift` (app follow, technique from Space Rabbit): pure `followTarget` and `FollowGate`
+    decide; `Jetpack.appActivated` reads windows and calls `switchTo(space:)`. Every desktop change
+    follow did not cause stamps `lastUserSwitch`, so follow never chases macOS's own activation.
   - `Jetpack.swift` wires Carbon hotkeys (⌃←/⌃→) and a swipe event tap to `switchSpace`. It also polls
     Accessibility trust. macOS reads trust at process start, so a new grant needs a relaunch
     (`AppState.relaunch()`).

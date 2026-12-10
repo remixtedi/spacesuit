@@ -4,7 +4,7 @@ A free, open-source macOS menu bar app with small tools that change how macOS be
 
 | Tool | What it does |
 | --- | --- |
-| **Jetpack** | Switches desktops instantly with ⌃← / ⌃→ or a three-finger swipe, with no slide animation. |
+| **Jetpack** | Switches desktops instantly (or at the speed you choose) with ⌃← / ⌃→, a three-finger swipe, or ⌘Tab to an app on another desktop. |
 | **Visor** | Rotates your wallpaper and shows the same picture on every Space and display. |
 
 Each tool has its own page in the settings window and a switch in the menu bar.
@@ -14,6 +14,8 @@ https://github.com/user-attachments/assets/03ecfd3c-d2cd-4864-92f0-f0426c0fbd27
 ### Jetpack
 
 Shows which desktop you're on and switches between them with no slide. Pick keyboard, swipe, or both.
+**Transition speed** brings back a short slide (Fast, Faster, Fastest) if instant feels too abrupt.
+**Follow apps to their desktop** makes ⌘Tab or a Dock click on an app on another desktop jump straight there.
 
 ### Visor
 
@@ -50,7 +52,8 @@ build: after each rebuild the switch in Accessibility still looks on but no long
 ## How the tools work
 
 - **Jetpack** posts a synthetic Dock swipe that commits instantly. It is a port of
-  [noswoosh](https://github.com/mmathys/noswoosh) (licences in [NOTICE](NOTICE)). It sees only ⌃← / ⌃→ and trackpad swipes.
+  [noswoosh](https://github.com/mmathys/noswoosh) (licences in [NOTICE](NOTICE)). It sees only ⌃← / ⌃→, trackpad swipes and which app is in front. App follow and the speed slider
+  use the technique from [Space Rabbit](https://github.com/Tahul/space-rabbit).
 - **Visor** writes the image into macOS's wallpaper settings file
   (`~/Library/Application Support/com.apple.wallpaper/Store/Index.plist`) under the entry that covers
   all Spaces, then restarts `WallpaperAgent`. The format is undocumented, so a macOS update may break it.

@@ -6,7 +6,7 @@ struct JetpackPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            PaneHeader(title: "Jetpack", subtitle: "Switches desktops instantly, with no slide animation.",
+            PaneHeader(title: "Jetpack", subtitle: "Switches desktops instantly, or at the speed you choose.",
                        isOn: $model.enabled) {
                 ToolIcon(kind: .jetpack, size: 52)
             }
@@ -38,8 +38,20 @@ struct JetpackPane: View {
                                 caption: "Horizontal swipes only. Mission Control and App Exposé still work.") {
                         Switch(isOn: $model.swipe)
                     }
+                    SettingsRow(title: "Transition speed") {
+                        Slider(value: Binding(get: { Double(model.speed.rawValue) },
+                                              set: { model.speed = JetpackSpeed(rawValue: Int($0.rounded())) ?? .instant }),
+                               in: 0...Double(JetpackSpeed.allCases.count - 1), step: 1)
+                            .frame(width: 140)
+                        Text(model.speed.label).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                            .frame(width: 56, alignment: .trailing)
+                    }
                 }
                 SettingsGroup(title: "Behavior") {
+                    SettingsRow(title: "Follow apps to their desktop",
+                                caption: "⌘Tab or a Dock click on an app on another desktop takes you straight there.") {
+                        Switch(isOn: $model.follow)
+                    }
                     SettingsRow(title: "Stay on empty desktops",
                                 caption: "Stops macOS from pulling you to another app's desktop.") {
                         Switch(isOn: $model.stayOnEmptyDesktops)
@@ -56,7 +68,7 @@ struct JetpackPane: View {
             if model.trusted {
                 let allowed = Text("Accessibility allowed.").fontWeight(.medium).foregroundStyle(Theme.textPrimary)
                 Footnote(systemImage: "checkmark.shield", tint: Theme.on, text:
-                    Text("\(allowed) Jetpack only ever sees ⌃← / ⌃→ and trackpad swipes. Nothing it sees leaves your Mac."))
+                    Text("\(allowed) Jetpack only ever sees ⌃← / ⌃→, trackpad swipes and which app is in front. Nothing it sees leaves your Mac."))
             }
         }
         .onAppear(perform: model.refreshDesktops)

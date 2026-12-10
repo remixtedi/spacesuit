@@ -266,6 +266,8 @@ enum SearchIndex {
     static let settings = [
         SearchItem(title: "Keyboard", location: "Jetpack › Switch with", pane: .jetpack, keywords: "ctrl control arrow shortcut"),
         SearchItem(title: "Three-finger swipe", location: "Jetpack › Switch with", pane: .jetpack, keywords: "trackpad gesture"),
+        SearchItem(title: "Transition speed", location: "Jetpack › Switch with", pane: .jetpack, keywords: "animation slide fast instant"),
+        SearchItem(title: "Follow apps to their desktop", location: "Jetpack › Behavior", pane: .jetpack, keywords: "cmd tab command app switcher dock"),
         SearchItem(title: "Stay on empty desktops", location: "Jetpack › Behavior", pane: .jetpack),
         SearchItem(title: "Turn off animated macOS shortcuts", location: "Jetpack › Behavior", pane: .jetpack),
         SearchItem(title: "Next Wallpaper", location: "Visor › Now showing", pane: .visor),
