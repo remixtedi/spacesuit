@@ -59,3 +59,7 @@ iss — https://github.com/joshuarli/iss (0BSD, no notice required)
 Credited for reverse-engineering the macOS 27 IOHID payload layout that
 noswoosh implements.
 ================================================================================
+Space Rabbit — https://github.com/Tahul/space-rabbit (MPL-2.0)
+Credited for the techniques behind app follow and the transition speed slider.
+No Space Rabbit code is included, so no licence text is reproduced.
+================================================================================

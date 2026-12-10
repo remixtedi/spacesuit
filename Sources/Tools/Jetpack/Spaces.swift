@@ -22,6 +22,14 @@ func SLSGetActiveSpace(_ cid: CGSConnectionID) -> UInt64
 func SLSCopySpacesForWindows(_ cid: CGSConnectionID, _ mask: Int32,
                              _ windows: CFArray) -> Unmanaged<CFArray>?
 
+// Spaces matching a mask; used to spot Mission Control's own Space.
+@_silgen_name("SLSCopySpaces")
+func SLSCopySpaces(_ cid: CGSConnectionID, _ mask: Int32) -> Unmanaged<CFArray>?
+
+// Internal name of an OS-managed Space, e.g. "mission-control" or "show-front".
+@_silgen_name("SLSSpaceCopyName")
+func SLSSpaceCopyName(_ cid: CGSConnectionID, _ sid: UInt64) -> Unmanaged<CFString>?
+
 let cid = SLSMainConnectionID()
 
 func activeSpaceID() -> UInt64 { SLSGetActiveSpace(cid) }
@@ -83,9 +91,11 @@ func spaceInfo() -> SpaceInfo? {
     return nil
 }
 
-// Is any ordinary (layer 0) window on this space?
+// Is any ordinary (layer 0) window showing on this space? Call it for a space that
+// is on screen: off-screen windows are skipped, because minimized, hidden and closed
+// windows still report the space they were on and would make an empty one look full.
 func spaceHasWindows(_ spaceID: UInt64) -> Bool {
-    let list = CGWindowListCopyWindowInfo([.excludeDesktopElements],
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                           kCGNullWindowID) as? [[String: Any]] ?? []
     let ids = list.compactMap { w -> UInt32? in
         guard (w[kCGWindowLayer as String] as? Int) == 0 else { return nil }

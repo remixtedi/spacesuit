@@ -31,6 +31,27 @@ let gestureVelocity = 2000.0
 
 enum GesturePhase: Int64 { case began = 1, changed = 2, ended = 4, cancelled = 8 }
 
+// MARK: - Transition speed
+
+// How fast a switch slides. The Dock reads the terminal velocity: on macOS 27.2,
+// 40 and 80 slide and 400 and up commit in one frame (measured 2026-12-10).
+enum JetpackSpeed: Int, CaseIterable {
+    case fast, faster, fastest, instant
+
+    var label: String { ["Fast", "Faster", "Fastest", "Instant"][rawValue] }
+
+    /// Terminal velocity for a sliding switch; nil means instant (today's recipe).
+    var slideVelocity: Double? { [40, 60, 80, nil][rawValue] }
+
+    /// A saved value, or Instant when it is missing or not one of ours.
+    static func stored(_ value: Any?) -> JetpackSpeed {
+        (value as? Int).flatMap(JetpackSpeed.init(rawValue:)) ?? .instant
+    }
+}
+
+// Global because the swipe tap is a C callback. Set by Jetpack.apply().
+var switchSpeed: JetpackSpeed = .instant
+
 // Our own synthetic events come back through our own event tap. They carry this
 // tag in the user-data field so the tap lets them through. Real trackpad
 // gestures carry 0 there.
@@ -58,12 +79,13 @@ var postedSign: Double {
 
 // Correct on 26.6+. On 26.0-26.5 the window server drops the destination's
 // surfaces on a zero-travel switch (blank landing); there is no fix from outside.
-func postDockSwipe(_ phase: GesturePhase, right: Bool) {
+// Near-zero progress commits with nothing left to animate. Not FLT_TRUE_MIN:
+// that subnormal flushes to zero on Apple Silicon and loses the sign.
+func postDockSwipe(_ phase: GesturePhase, right: Bool,
+                   progress magnitude: Double = 1e-4, velocity speed: Double = gestureVelocity) {
     guard let ev = CGEvent(source: nil) else { return }
-    // Near-zero progress commits with nothing left to animate. Not FLT_TRUE_MIN:
-    // that subnormal flushes to zero on Apple Silicon and loses the sign.
-    let progress = 1e-4 * (right ? 1 : -1)
-    let velocity = gestureVelocity * (right ? 1 : -1)
+    let progress = magnitude * (right ? 1 : -1)
+    let velocity = speed * (right ? 1 : -1)
     ev.setIntegerValueField(fieldCGSEventType, value: kCGSEventDockControl)
     ev.setIntegerValueField(fieldGestureHIDType, value: kIOHIDEventTypeDockSwipe)
     ev.setIntegerValueField(fieldGesturePhase, value: phase.rawValue)
@@ -174,9 +196,11 @@ func makeAugmentedDockEvent(_ phase: GesturePhase, right: Bool) -> CGEvent? {
     ev.setDoubleValueField(fieldSwipeProgress, value: (right ? -0.1 : 0.1) * sign)
     ev.setIntegerValueField(fieldSwipeMotion, value: kCGGestureMotionHorizontal)
     ev.setDoubleValueField(fieldSwipePositionX, value: 0.1)
-    // A strong fling velocity on the terminal phase commits the switch.
+    // A strong fling velocity on the terminal phase commits the switch; a slide
+    // speed (40...80) makes the Dock animate it instead. Progress stays 0.1.
     if phase == .ended {
-        ev.setDoubleValueField(fieldSwipeVelocityX, value: (right ? -9999.0 : 9999.0) * sign)
+        let velocity = switchSpeed.slideVelocity ?? 9999.0
+        ev.setDoubleValueField(fieldSwipeVelocityX, value: (right ? -velocity : velocity) * sign)
     }
     return ev
 }
@@ -206,6 +230,11 @@ func postSwitchGesture(right: Bool) {
             events.append(aug)
         }
         events.forEach(postPair)
+    } else if let velocity = switchSpeed.slideVelocity {
+        // shortcut: Space Rabbit's shipped macOS 26 slide recipe, untested on our
+        // hardware (we only have 27); verify on a 26 Mac before relying on it.
+        postDockSwipe(.began, right: right, progress: 2.0, velocity: velocity)
+        postDockSwipe(.ended, right: right, progress: 2.0, velocity: velocity)
     } else {
         postDockSwipe(.began, right: right)
         postDockSwipe(.changed, right: right)
@@ -226,22 +255,69 @@ func nextIndex(current: Int, count: Int, right: Bool) -> Int? {
 var predictedIndex: Int?
 var predictedDisplay: String?
 var predictionTime = Date.distantPast
-let predictionWindow = needsAugmentation ? 0.4 : 0.25
+// A slide is still moving long after an instant switch would have settled.
+func predictionWindow(for speed: JetpackSpeed) -> TimeInterval {
+    speed.slideVelocity != nil ? 1.0 : (needsAugmentation ? 0.4 : 0.25)
+}
+
+/// Where the next switch starts: our own recent prediction on the same display,
+/// otherwise the live index. The cursor may have moved to another display.
+func startIndex(_ info: SpaceInfo, now: Date) -> Int {
+    if let p = predictedIndex, predictedDisplay == info.display,
+       now.timeIntervalSince(predictionTime) < predictionWindow(for: switchSpeed) {
+        return p
+    }
+    return info.currentIndex
+}
 
 func switchSpace(right: Bool) {
     guard let info = spaceInfo() else {
         postSwitchGesture(right: right)
         return
     }
-    var current = info.currentIndex
-    // Use the prediction only on the display it was made for; the cursor may have moved.
-    if let p = predictedIndex, predictedDisplay == info.display,
-       Date().timeIntervalSince(predictionTime) < predictionWindow {
-        current = p
-    }
+    let current = startIndex(info, now: Date())
     guard let target = nextIndex(current: current, count: info.ids.count, right: right) else { return }
     postSwitchGesture(right: right)
+    lastUserSwitch = Date()
     predictedIndex = target
     predictedDisplay = info.display
     predictionTime = Date()
+}
+
+// MARK: - Jump to a given desktop (app follow)
+
+// Signed steps from `current` to `target` within one display's list (positive is
+// right), or nil when the target is not on this display.
+func jumpPlan(ids: [UInt64], current: Int, target: UInt64) -> Int? {
+    ids.firstIndex(of: target).map { $0 - current }
+}
+
+/// The speed a jump uses. A second slide gesture cancels the one still moving, so
+/// a jump of several desktops commits instantly whatever the slider says.
+func jumpSpeed(steps: Int, chosen: JetpackSpeed) -> JetpackSpeed {
+    abs(steps) > 1 ? .instant : chosen
+}
+
+// Last Ctrl+arrow or swipe switch. App follow stays quiet right after one, so it
+// never chases the app that macOS activates on the new desktop. Jumps made by
+// switchTo(space:) do not stamp it, so a quick second Cmd+Tab still follows.
+var lastUserSwitch = Date.distantPast
+
+/// Switches to `space` on the cursor's display. Returns whether gestures were posted.
+/// A target on another display is left to macOS.
+func switchTo(space: UInt64) -> Bool {
+    guard let info = spaceInfo() else { return false }
+    let current = startIndex(info, now: Date())
+    guard let steps = jumpPlan(ids: info.ids, current: current, target: space),
+          steps != 0 else { return false }
+    // shortcut: steps are posted back to back. Fine on 27; on 26 Space Rabbit waits
+    // for the second-to-last desktop to land first. Add that wait if 26 overshoots.
+    let chosen = switchSpeed
+    switchSpeed = jumpSpeed(steps: steps, chosen: chosen)
+    for _ in 0..<abs(steps) { postSwitchGesture(right: steps > 0) }
+    switchSpeed = chosen
+    predictedIndex = current + steps
+    predictedDisplay = info.display
+    predictionTime = Date()
+    return true
 }
