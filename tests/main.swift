@@ -12,6 +12,10 @@ func check(_ condition: Bool, _ message: String, file: String = #fileID, line: I
     }
 }
 
+// Every run starts from empty settings, so no test depends on what an earlier run left behind.
+// The test binary has its own defaults domain, never the app's.
+UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
+
 let tests: [(String, () -> Void)] = [
     ("test_wallhaven_size_cap_stops_oversized_downloads", test_wallhaven_size_cap_stops_oversized_downloads), // first: sets the session stub
     // Visor
@@ -31,6 +35,7 @@ let tests: [(String, () -> Void)] = [
     ("test_resume_changes_when_overdue", test_resume_changes_when_overdue),
     ("test_rotation_off_clears_countdown", test_rotation_off_clears_countdown),
     ("test_rotation_is_off_until_turned_on", test_rotation_is_off_until_turned_on),
+    ("test_rotation_sets_the_picture_in_the_test_store", test_rotation_sets_the_picture_in_the_test_store),
     ("test_wallhaven_search_url_is_guest_sfw", test_wallhaven_search_url_is_guest_sfw),
     ("test_wallhaven_decodes_search_page", test_wallhaven_decodes_search_page),
     ("test_wallhaven_destination_rejects_untrusted", test_wallhaven_destination_rejects_untrusted),

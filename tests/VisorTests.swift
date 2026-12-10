@@ -1,7 +1,7 @@
 import Foundation
 
-// Visor tests use an empty folder, so next() never reaches WallpaperStore.set
-// and the real wallpaper is never touched.
+// The test build points WallpaperStore.file into a temp folder (see Home.swift), so next()
+// can run for real without touching the real wallpaper.
 
 /// next() works on a background queue and reports back on the main queue.
 func settle(_ visor: Visor) {
@@ -127,4 +127,20 @@ func test_approved_only_holds_back_new_pictures() {
     check(visor.pending.isEmpty, "approved pictures stop waiting")
     visor.approvedOnly = false
     UserDefaults.standard.removeObject(forKey: "visor.approvedOnly")
+}
+
+// Visor.next() end to end: a picture in the folder lands in the (temp) wallpaper store.
+func test_rotation_sets_the_picture_in_the_test_store() {
+    check(!WallpaperStore.file.path.hasPrefix(FileManager.default.homeDirectoryForCurrentUser.path),
+          "test build keeps the wallpaper store out of the real home")
+    try! FileManager.default.createDirectory(at: WallpaperStore.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try! PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .binary, options: 0).write(to: WallpaperStore.file)
+    let dir = emptyFolder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let png = dir.appendingPathComponent("a.png")
+    FileManager.default.createFile(atPath: png.path, contents: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]))
+    let visor = rotatingVisor(in: dir)
+    defer { visor.rotating = false }
+    check(visor.current?.lastPathComponent == "a.png" && visor.error == nil, "shows the folder's picture, got \(String(describing: visor.current)) \(visor.error ?? "")")
+    check(WallpaperStore.currentImage(in: (try? WallpaperStore.readStore()) ?? [:])?.lastPathComponent == "a.png", "the store file names it")
 }

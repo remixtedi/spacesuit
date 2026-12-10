@@ -147,7 +147,8 @@ enum WallpaperStore {
 
     // WallpaperAgent doesn't notice the file change; restarting it (launchd relaunches it) does.
     private static func restartAgent() throws {
-        if isTestBuild { fatalError("tests must pass restart: false; restarting WallpaperAgent changes the real desktop") }
+        // The test build's store is a temp file (see Home.swift): restarting the real agent would only flash the desktop.
+        if isTestBuild { return }
         let killall = Process()
         killall.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
         killall.arguments = ["WallpaperAgent"]
