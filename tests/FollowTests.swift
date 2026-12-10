@@ -1,4 +1,4 @@
-import Foundation
+import Cocoa
 
 // App follow decisions: where to go when an app becomes active, and when to stay quiet.
 
@@ -49,4 +49,18 @@ func test_follow_gate_knows_its_own_space_change() {
     check(gate.isOwnSpaceChange(to: 5, now: t + 1), "follow's own landing")
     check(!gate.isOwnSpaceChange(to: 6, now: t + 1), "another desktop")
     check(!gate.isOwnSpaceChange(to: 5, now: t + 2), "too late to be ours")
+}
+
+// macOS 27 names no Space "mission-control"; the overview shows as a WindowManager
+// window at layer 19 the size of a display.
+func test_overview_window_marks_mission_control() {
+    let screen = CGSize(width: 1512, height: 982)
+    func win(_ owner: String, _ layer: Int, _ size: CGSize) -> [String: Any] {
+        [kCGWindowOwnerName as String: owner, kCGWindowLayer as String: NSNumber(value: layer),
+         kCGWindowBounds as String: CGRect(origin: .zero, size: size).dictionaryRepresentation]
+    }
+    check(overviewWindowShowing([win("WindowManager", 19, screen)], displaySizes: [screen]), "overview overlay")
+    check(!overviewWindowShowing([win("WindowManager", 14, screen)], displaySizes: [screen]), "spaces bar alone")
+    check(!overviewWindowShowing([win("Finder", 19, screen)], displaySizes: [screen]), "other owner")
+    check(!overviewWindowShowing([win("WindowManager", 19, CGSize(width: 300, height: 200))], displaySizes: [screen]), "not display-sized")
 }

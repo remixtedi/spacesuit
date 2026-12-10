@@ -87,10 +87,31 @@ func appWindows(pid: pid_t) -> [AppWindow] {
 /// Mission Control or App Exposé is showing. It navigates on its own; a switch from
 /// us would land back where it started.
 func overviewOpen() -> Bool {
+    if needsAugmentation {
+        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        let sizes = NSScreen.screens.compactMap { screen -> CGSize? in
+            (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID)
+                .map { CGDisplayBounds($0).size }
+        }
+        return overviewWindowShowing(windows, displaySizes: sizes)
+    }
+    // macOS 26 still names the overview's Space.
     let spaces = SLSCopySpaces(cid, 1 | 8)?.takeRetainedValue() as? [NSNumber] ?? []
     return spaces.contains { space in
         let name = SLSSpaceCopyName(cid, space.uint64Value)?.takeRetainedValue() as String?
         return name == "mission-control" || name == "show-front"
+    }
+}
+
+/// On macOS 27 the overview no longer has a named Space. It shows as a WindowManager
+/// window at layer 19 covering a whole display (the technique from Space Rabbit).
+func overviewWindowShowing(_ windows: [[String: Any]], displaySizes: [CGSize]) -> Bool {
+    windows.contains { window in
+        guard window[kCGWindowOwnerName as String] as? String == "WindowManager",
+              (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 19,
+              let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
+        return displaySizes.contains { abs($0.width - rect.width) <= 1 && abs($0.height - rect.height) <= 1 }
     }
 }
 

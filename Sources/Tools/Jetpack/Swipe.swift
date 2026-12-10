@@ -255,19 +255,27 @@ func nextIndex(current: Int, count: Int, right: Bool) -> Int? {
 var predictedIndex: Int?
 var predictedDisplay: String?
 var predictionTime = Date.distantPast
-let predictionWindow = needsAugmentation ? 0.4 : 0.25
+// A slide is still moving long after an instant switch would have settled.
+func predictionWindow(for speed: JetpackSpeed) -> TimeInterval {
+    speed.slideVelocity != nil ? 1.0 : (needsAugmentation ? 0.4 : 0.25)
+}
+
+/// Where the next switch starts: our own recent prediction on the same display,
+/// otherwise the live index. The cursor may have moved to another display.
+func startIndex(_ info: SpaceInfo, now: Date) -> Int {
+    if let p = predictedIndex, predictedDisplay == info.display,
+       now.timeIntervalSince(predictionTime) < predictionWindow(for: switchSpeed) {
+        return p
+    }
+    return info.currentIndex
+}
 
 func switchSpace(right: Bool) {
     guard let info = spaceInfo() else {
         postSwitchGesture(right: right)
         return
     }
-    var current = info.currentIndex
-    // Use the prediction only on the display it was made for; the cursor may have moved.
-    if let p = predictedIndex, predictedDisplay == info.display,
-       Date().timeIntervalSince(predictionTime) < predictionWindow {
-        current = p
-    }
+    let current = startIndex(info, now: Date())
     guard let target = nextIndex(current: current, count: info.ids.count, right: right) else { return }
     postSwitchGesture(right: right)
     lastUserSwitch = Date()
@@ -284,6 +292,12 @@ func jumpPlan(ids: [UInt64], current: Int, target: UInt64) -> Int? {
     ids.firstIndex(of: target).map { $0 - current }
 }
 
+/// The speed a jump uses. A second slide gesture cancels the one still moving, so
+/// a jump of several desktops commits instantly whatever the slider says.
+func jumpSpeed(steps: Int, chosen: JetpackSpeed) -> JetpackSpeed {
+    abs(steps) > 1 ? .instant : chosen
+}
+
 // Last Ctrl+arrow or swipe switch. App follow stays quiet right after one, so it
 // never chases the app that macOS activates on the new desktop. Jumps made by
 // switchTo(space:) do not stamp it, so a quick second Cmd+Tab still follows.
@@ -292,13 +306,17 @@ var lastUserSwitch = Date.distantPast
 /// Switches to `space` on the cursor's display. Returns whether gestures were posted.
 /// A target on another display is left to macOS.
 func switchTo(space: UInt64) -> Bool {
-    guard let info = spaceInfo(),
-          let steps = jumpPlan(ids: info.ids, current: info.currentIndex, target: space),
+    guard let info = spaceInfo() else { return false }
+    let current = startIndex(info, now: Date())
+    guard let steps = jumpPlan(ids: info.ids, current: current, target: space),
           steps != 0 else { return false }
     // shortcut: steps are posted back to back. Fine on 27; on 26 Space Rabbit waits
     // for the second-to-last desktop to land first. Add that wait if 26 overshoots.
+    let chosen = switchSpeed
+    switchSpeed = jumpSpeed(steps: steps, chosen: chosen)
     for _ in 0..<abs(steps) { postSwitchGesture(right: steps > 0) }
-    predictedIndex = info.currentIndex + steps
+    switchSpeed = chosen
+    predictedIndex = current + steps
     predictedDisplay = info.display
     predictionTime = Date()
     return true

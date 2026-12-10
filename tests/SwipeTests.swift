@@ -1,4 +1,4 @@
-import CoreGraphics
+import Cocoa
 
 func u32(_ b: [UInt8], at i: Int) -> UInt32 {
     UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24
@@ -77,4 +77,26 @@ func test_jump_plan() {
 
 func test_jump_plan_target_elsewhere_is_nil() {
     check(jumpPlan(ids: [10, 11], current: 0, target: 99) == nil, "target on another display")
+}
+
+// A second slide gesture cancels the first, so multi-desktop jumps commit instantly.
+func test_jump_speed_is_instant_for_several_steps() {
+    check(jumpSpeed(steps: 1, chosen: .fast) == .fast, "one step keeps the slide")
+    check(jumpSpeed(steps: -1, chosen: .fastest) == .fastest, "one step left keeps the slide")
+    check(jumpSpeed(steps: 3, chosen: .fast) == .instant, "three steps go instant")
+    check(jumpSpeed(steps: -2, chosen: .faster) == .instant, "two steps left go instant")
+}
+
+// A slide takes longer to settle than an instant switch, so the prediction must outlive it.
+func test_start_index_trusts_prediction_through_a_slide() {
+    defer { predictedIndex = nil; predictedDisplay = nil; predictionTime = .distantPast; switchSpeed = .instant }
+    let now = Date()
+    let info = SpaceInfo(ids: [1, 2, 3, 4, 5], currentIndex: 1, display: "A")
+    predictedIndex = 3; predictedDisplay = "A"; predictionTime = now - 0.6
+    switchSpeed = .fast
+    check(startIndex(info, now: now) == 3, "slide still settling: use prediction")
+    switchSpeed = .instant
+    check(startIndex(info, now: now) == 1, "instant settled long ago: use live index")
+    predictionTime = now
+    check(startIndex(SpaceInfo(ids: [1, 2], currentIndex: 0, display: "B"), now: now) == 0, "other display")
 }
