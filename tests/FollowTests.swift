@@ -1,0 +1,44 @@
+import Foundation
+
+// App follow decisions: where to go when an app becomes active, and when to stay quiet.
+
+func w(_ normal: Bool, _ onScreen: Bool, _ spaces: [UInt64]) -> AppWindow {
+    AppWindow(normal: normal, onScreen: onScreen, spaces: spaces)
+}
+
+func test_follow_target_offscreen_elsewhere_goes() {
+    check(followTarget(windows: [w(true, false, [5]), w(true, false, [6])], visibleSpaces: [1]) == 5, "frontmost off-screen")
+}
+
+func test_follow_target_onscreen_stays() {
+    check(followTarget(windows: [w(true, true, [1]), w(true, false, [5])], visibleSpaces: [1]) == nil, "already visible")
+}
+
+func test_follow_target_all_desktops_stays() {
+    check(followTarget(windows: [w(true, false, [1, 2, 3])], visibleSpaces: [1]) == nil, "all desktops")
+}
+
+func test_follow_target_minimized_here_stays() {
+    check(followTarget(windows: [w(true, false, [1]), w(true, false, [5])], visibleSpaces: [1]) == nil, "minimized here")
+}
+
+func test_follow_target_no_normal_windows_uses_others() {
+    check(followTarget(windows: [w(false, false, [4])], visibleSpaces: [1]) == 4, "helper window desktop")
+    check(followTarget(windows: [], visibleSpaces: [1]) == nil, "no windows")
+    check(followTarget(windows: [w(true, false, []), w(true, false, [0])], visibleSpaces: [1]) == nil, "unknown spaces ignored")
+}
+
+func test_follow_gate_echo_and_suppression() {
+    var gate = FollowGate(); let t = Date()
+    gate.followed(pid: 42, now: t)
+    check(!gate.allows(pid: 42, now: t + 0.2, lastUserSwitch: .distantPast), "echo of own follow")
+    check(gate.allows(pid: 42, now: t + 0.4, lastUserSwitch: .distantPast), "after echo window")
+    check(!gate.allows(pid: 7, now: t + 1, lastUserSwitch: t + 0.8), "right after Ctrl+arrow")
+}
+
+func test_follow_gate_other_app_clears_echo() {
+    var gate = FollowGate(); let t = Date()
+    gate.followed(pid: 42, now: t)
+    check(gate.allows(pid: 7, now: t + 0.1, lastUserSwitch: .distantPast), "other app allowed")
+    check(gate.allows(pid: 42, now: t + 0.2, lastUserSwitch: .distantPast), "echo cleared by other app")
+}
