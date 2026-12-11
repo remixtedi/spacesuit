@@ -1,5 +1,7 @@
 # Spacesuit
 
+![Spacesuit: small menu bar tools that change how macOS behaves](.github/social-preview.png)
+
 A free, open-source macOS menu bar app with small tools that change how macOS behaves.
 
 | Tool | What it does |
