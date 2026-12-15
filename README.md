@@ -8,6 +8,7 @@ A free, open-source macOS menu bar app with small tools that change how macOS be
 | --- | --- |
 | **Jetpack** | Switches desktops instantly (or at the speed you choose) with ⌃← / ⌃→, a three-finger swipe, or ⌘Tab to an app on another desktop. |
 | **Visor** | Rotates your wallpaper and shows the same picture on every Space and display. |
+| **Comms** | Keeps AirPods in High Stereo (48 kHz) while the mic is in use, and keeps the mic ready so dictation starts at once. |
 
 Each tool has its own page in the settings window and a switch in the menu bar.
 
@@ -25,6 +26,14 @@ Shows the current wallpaper, picks the next one from a folder on a timer, and pu
 It can also search safe-for-work pictures on [wallhaven.cc](https://wallhaven.cc) and save them to that folder.
 With **Only use approved pictures** on, files that land in the folder some other way (a browser download,
 a script) wait on the Visor page until you approve them or move them to the Trash.
+
+### Comms
+
+When an app uses the AirPods mic, macOS normally drops playback to low-quality call audio. Comms switches
+the AirPods to High Stereo instead, so music and calls both sound right. **Instant Mic** keeps the mic open
+in the background so dictation starts without the usual delay. Pick a preset (Balanced, Always Ready,
+Battery Saver) or set each option yourself. A setup guide opens the first time you turn Comms on, and
+**Setup guide** on the Comms page shows it again.
 
 ## Requirements
 
@@ -44,7 +53,8 @@ Set `INSTALL_DIR` to install somewhere else, for example `INSTALL_DIR=~/Applicat
 without installing it, run `open build/Spacesuit.app`.
 
 Jetpack needs Accessibility permission: turn on Spacesuit in System Settings › Privacy & Security ›
-Accessibility, then use **Restart Spacesuit** on the Jetpack page.
+Accessibility, then use **Restart Spacesuit** on the Jetpack page. Comms needs Microphone permission;
+macOS asks the first time Comms opens the mic.
 
 `build.sh` signs with your Apple Development (or Developer ID) certificate when the keychain has one, so
 the permission survives rebuilds. Without one it signs ad-hoc, and macOS ties the permission to that exact
@@ -65,6 +75,11 @@ build: after each rebuild the switch in Accessibility still looks on but no long
   pictures are kept as SHA-256 hashes of their contents in `~/Library/Application Support/Spacesuit/Approved pictures.json`,
   so a file swapped in under an approved name isn't used. This guards against accidents, not against
   software running as you, which could edit that file too.
+- **Comms** was inspired by [pods](https://github.com/superultrainc/pods). It
+  sets private CoreAudio properties on the AirPods (`btfo` picks A2DP or Stereo HFP), so a macOS update may
+  break it. Instant Mic holds the input open with an IOProc that reads no audio: nothing is recorded or
+  saved. Comms uses no network and has no updater. It is off until you turn it on, and quitting Spacesuit
+  puts the AirPods back in normal mode.
 - **Anonymous usage count.** So the developer can see how many people use Spacesuit, the app sends one
   signal a day to [TelemetryDeck](https://telemetrydeck.com) (`nom.telemetrydeck.com`, over HTTPS). The
   signal holds a random ID made only for this and nothing else: no settings, file names, device details

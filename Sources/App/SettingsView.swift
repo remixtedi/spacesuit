@@ -17,6 +17,7 @@ struct SettingsView: View {
                         switch state.pane {
                         case .jetpack: JetpackPane(model: state.jetpack)
                         case .visor: VisorPane(model: state.visor)
+                        case .comms: CommsPane(model: state.comms)
                         case .general: GeneralPane()
                         case .about: AboutPane()
                         }
@@ -70,6 +71,7 @@ private struct Sidebar: View {
                     SectionLabel(text: "Tools").padding(EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))
                     toolRow(.jetpack)
                     toolRow(.visor)
+                    toolRow(.comms)
                 }
             } else {
                 searchResults
@@ -132,9 +134,12 @@ private struct Sidebar: View {
     }
 
     private func toolRow(_ pane: Pane) -> some View {
-        let kind: ToolKind = pane == .jetpack ? .jetpack : .visor
-        return SidebarRow(selected: state.pane == pane, title: kind == .jetpack ? "Jetpack" : "Visor",
-                          subtitle: kind == .jetpack ? "Desktop switching" : "Wallpaper rotation") {
+        let (kind, title, subtitle): (ToolKind, String, String) = switch pane {
+        case .visor: (.visor, "Visor", "Wallpaper rotation")
+        case .comms: (.comms, "Comms", "AirPods sound and mic")
+        default: (.jetpack, "Jetpack", "Desktop switching")
+        }
+        return SidebarRow(selected: state.pane == pane, title: title, subtitle: subtitle) {
             state.pane = pane
         } icon: { selected in
             ToolIcon(kind: kind, inverted: selected)
@@ -153,6 +158,11 @@ private struct Sidebar: View {
             return hop.running ? Theme.on : (hop.enabled ? Theme.accent : nil)
         case .visor:
             return state.visor.rotating ? Theme.on : nil
+        case .comms:
+            let comms = state.comms
+            guard comms.isEnabled else { return nil }
+            if case .blockedByBluetoothHID = comms.state { return Theme.accent }
+            return comms.state.isActivelyEngaged ? Theme.on : Theme.textTertiary
         default:
             return nil
         }
@@ -260,6 +270,8 @@ enum SearchIndex {
                    keywords: "desktop switching space instant animation"),
         SearchItem(title: "Visor", location: "", pane: .visor,
                    keywords: "wallpaper rotation background picture rotate"),
+        SearchItem(title: "Comms", location: "", pane: .comms,
+                   keywords: "airpods microphone mic high stereo 48 khz dictation bluetooth audio headset"),
     ]
 
     // Each title must match the SettingsRow title (or searchTarget id) it points at.
@@ -279,11 +291,21 @@ enum SearchIndex {
         SearchItem(title: "Add pictures", location: "Visor › Rotation", pane: .visor, keywords: "import copy images files"),
         SearchItem(title: "Wallhaven downloads", location: "Visor › Download from Wallhaven", pane: .visor,
                    keywords: "download search online internet images pictures"),
+        SearchItem(title: "Preset", location: "Comms › Mode", pane: .comms, keywords: "balanced always ready battery saver"),
+        SearchItem(title: "Instant Mic", location: "Comms › Mode", pane: .comms, keywords: "microphone dictation prewarm warm"),
+        SearchItem(title: "Pause when idle", location: "Comms › Mode", pane: .comms, keywords: "idle timeout battery"),
+        SearchItem(title: "Keep active while playing", location: "Comms › Mode", pane: .comms, keywords: "music audio"),
+        SearchItem(title: "Turn on when AirPods connect", location: "Comms › Startup", pane: .comms, keywords: "auto enable connect"),
+        SearchItem(title: "Pause on sleep", location: "Comms › Options", pane: .comms),
+        SearchItem(title: "Pause on screen lock", location: "Comms › Options", pane: .comms),
+        SearchItem(title: "Setup guide", location: "Comms › Help", pane: .comms, keywords: "onboarding welcome tour"),
+        SearchItem(title: "Event log", location: "Comms › Help", pane: .comms, keywords: "diagnostics debug copy"),
         SearchItem(title: "Open at login", location: "General › App", pane: .general, keywords: "startup launch"),
         SearchItem(title: "Show in menu bar", location: "General › App", pane: .general, keywords: "icon"),
         SearchItem(title: "Appearance", location: "General › App", pane: .general, keywords: "dark light mode theme"),
         SearchItem(title: "Accessibility", location: "General › Permissions", pane: .general, keywords: "permission privacy"),
         SearchItem(title: "Wallpaper settings file", location: "General › Permissions", pane: .general),
+        SearchItem(title: "Microphone", location: "General › Permissions", pane: .general, keywords: "permission privacy mic"),
         SearchItem(title: "Share anonymous usage count", location: "General › Privacy", pane: .general,
                    keywords: "telemetry analytics statistics network internet"),
     ]

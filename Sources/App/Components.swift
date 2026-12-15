@@ -139,7 +139,7 @@ struct Keycap: View {
 
 // MARK: - Tool icons
 
-enum ToolKind { case jetpack, visor }
+enum ToolKind { case jetpack, visor, comms }
 
 /// Rounded tile with the tool's glyph. `inverted` is the look on a selected (orange) sidebar row.
 struct ToolIcon: View {
@@ -148,7 +148,12 @@ struct ToolIcon: View {
     var inverted = false
 
     var body: some View {
-        let background: Color = inverted ? .white : (kind == .jetpack ? Theme.darkToolTile : Theme.accent)
+        let tile: Color = switch kind {
+        case .jetpack: Theme.darkToolTile
+        case .visor: Theme.accent
+        case .comms: Theme.commsToolTile
+        }
+        let background: Color = inverted ? .white : tile
         let foreground: Color = inverted ? Theme.accent : .white
         RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
             .fill(background)
@@ -158,6 +163,7 @@ struct ToolIcon: View {
                     switch kind {
                     case .jetpack: HopGlyph().stroke(foreground, style: StrokeStyle(lineWidth: size / 13, lineCap: .round, lineJoin: .round))
                     case .visor: Image(systemName: "photo").font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(foreground)
+                    case .comms: Image(systemName: "airpodspro").font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(foreground)
                     }
                 }
                 .frame(width: size * 0.55, height: size * 0.55)

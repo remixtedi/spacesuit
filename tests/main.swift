@@ -16,7 +16,7 @@ func check(_ condition: Bool, _ message: String, file: String = #fileID, line: I
 // The test binary has its own defaults domain, never the app's.
 UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
 
-let tests: [(String, () -> Void)] = [
+let tests: [(String, @MainActor () -> Void)] = [
     ("test_wallhaven_size_cap_stops_oversized_downloads", test_wallhaven_size_cap_stops_oversized_downloads), // first: sets the session stub
     // Visor
     ("test_applying_sets_one_image_everywhere", test_applying_sets_one_image_everywhere),
@@ -73,13 +73,96 @@ let tests: [(String, () -> Void)] = [
     ("test_restores_shortcuts_it_turned_off_once", test_restores_shortcuts_it_turned_off_once),
     ("test_leaves_shortcuts_the_user_turned_off", test_leaves_shortcuts_the_user_turned_off),
     ("test_swipe_end_without_motion_stops_tracking", test_swipe_end_without_motion_stops_tracking),
+    // Comms
+    ("test_comms_four_cc_selectors_match_bt_audio_hal_plugin", test_comms_four_cc_selectors_match_bt_audio_hal_plugin),
+    ("test_comms_discovery_carries_model_uid", test_comms_discovery_carries_model_uid),
+    ("test_comms_explicit_stereo_channels_preferred_to_force_centered_balance", test_comms_explicit_stereo_channels_preferred_to_force_centered_balance),
+    ("test_comms_stereo_balance_rollback_when_profile_flips_mid_write", test_comms_stereo_balance_rollback_when_profile_flips_mid_write),
+    ("test_comms_stereo_balance_rollback_when_right_channel_write_fails", test_comms_stereo_balance_rollback_when_right_channel_write_fails),
+    ("test_comms_rebalance_equalizes_drifted_left_and_right_channels", test_comms_rebalance_equalizes_drifted_left_and_right_channels),
+    ("test_comms_entry_clamps_loud_asymmetric_bluetoothd_spike_then_fades_in_centered", test_comms_entry_clamps_loud_asymmetric_bluetoothd_spike_then_fades_in_centered),
+    ("test_comms_idle_reenable_after_fade_out_restores_saved_volume_centered", test_comms_idle_reenable_after_fade_out_restores_saved_volume_centered),
+    ("test_comms_idle_entry_restore_centers_lopsided_bluetoothd_push", test_comms_idle_entry_restore_centers_lopsided_bluetoothd_push),
+    ("test_comms_idle_entry_stops_reasserting_after_manual_volume_change", test_comms_idle_entry_stops_reasserting_after_manual_volume_change),
+    ("test_comms_hid_blocked_headset_is_not_reported_as_unsupported", test_comms_hid_blocked_headset_is_not_reported_as_unsupported),
+    ("test_comms_shen_zero_does_not_block_when_allowed", test_comms_shen_zero_does_not_block_when_allowed),
+    ("test_comms_air_pods_max2_flags_are_usable", test_comms_air_pods_max2_flags_are_usable),
+    ("test_comms_air_pods_max_detection_uses_product_id_then_name", test_comms_air_pods_max_detection_uses_product_id_then_name),
+    ("test_comms_headset_symbol_matches_model", test_comms_headset_symbol_matches_model),
+    ("test_comms_missing_shal_falls_back_to_capability_flags", test_comms_missing_shal_falls_back_to_capability_flags),
+    ("test_comms_unsupported_headset_is_neither_usable_nor_hid_blocked", test_comms_unsupported_headset_is_neither_usable_nor_hid_blocked),
+    ("test_comms_discovery_order_puts_usable_then_hid_blocked_then_unsupported", test_comms_discovery_order_puts_usable_then_hid_blocked_then_unsupported),
+    ("test_comms_blocked_state_badge", test_comms_blocked_state_badge),
+    ("test_comms_keeps_connected_bluetooth_input_devices_deduped_in_order", test_comms_keeps_connected_bluetooth_input_devices_deduped_in_order),
+    ("test_comms_ignores_non_bluetooth_non_input_and_unnamed_devices", test_comms_ignores_non_bluetooth_non_input_and_unnamed_devices),
+    ("test_comms_blocked_by_hid_then_recovers_automatically_when_shal_returns", test_comms_blocked_by_hid_then_recovers_automatically_when_shal_returns),
+    ("test_comms_keyboard_connecting_while_engaged_releases_then_reengages", test_comms_keyboard_connecting_while_engaged_releases_then_reengages),
+    ("test_comms_shen_zero_with_shal_one_engages_normally", test_comms_shen_zero_with_shal_one_engages_normally),
+    ("test_comms_blocked_while_off_still_shows_blocked_state", test_comms_blocked_while_off_still_shows_blocked_state),
+    ("test_comms_hid_name_lookup_is_cached_across_listener_storms", test_comms_hid_name_lookup_is_cached_across_listener_storms),
+    ("test_comms_engaging_while_audio_plays_falls_back_to_waiting_for_pause_when_busy_engage_lands_low", test_comms_engaging_while_audio_plays_falls_back_to_waiting_for_pause_when_busy_engage_lands_low),
+    ("test_comms_engaging_while_audio_plays_engages48k_immediately_when_hardware_allows_it", test_comms_engaging_while_audio_plays_engages48k_immediately_when_hardware_allows_it),
+    ("test_comms_air_pods_max2_falls_back_to_waiting_for_output_idle_then_engages48k", test_comms_air_pods_max2_falls_back_to_waiting_for_output_idle_then_engages48k),
+    ("test_comms_busy_engage_race_starting_playback_before_hardware_queue_falls_back_to_waiting_for_pause", test_comms_busy_engage_race_starting_playback_before_hardware_queue_falls_back_to_waiting_for_pause),
+    ("test_comms_busy_engage_failure_persists_across_manual_toggles", test_comms_busy_engage_failure_persists_across_manual_toggles),
+    ("test_comms_successful_busy_engage_clears_busy_flag_so_later_low_stereo_does_not_disable_busy_engage", test_comms_successful_busy_engage_clears_busy_flag_so_later_low_stereo_does_not_disable_busy_engage),
+    ("test_comms_discovery_burst_when_input_appears_late_starts_keeper_once_without_exhausting_retries", test_comms_discovery_burst_when_input_appears_late_starts_keeper_once_without_exhausting_retries),
+    ("test_comms_late_input_device_updates_active_input_id_even_when_prewarm_mic_is_off", test_comms_late_input_device_updates_active_input_id_even_when_prewarm_mic_is_off),
+    ("test_comms_engine_rechecks_output_io_on_hardware_queue_before_btfo", test_comms_engine_rechecks_output_io_on_hardware_queue_before_btfo),
+    ("test_comms_rapid_off_on_completes_release_and_waits_for_a2_dp_before_reengaging", test_comms_rapid_off_on_completes_release_and_waits_for_a2_dp_before_reengaging),
+    ("test_comms_disable_shows_disabling_until_release_finishes", test_comms_disable_shows_disabling_until_release_finishes),
+    ("test_comms_input_keeper_starts_only_after_profile_reaches_sco", test_comms_input_keeper_starts_only_after_profile_reaches_sco),
+    ("test_comms_instant_mic_starts_when_input_device_appears_after_engage", test_comms_instant_mic_starts_when_input_device_appears_after_engage),
+    ("test_comms_does_not_stick_on_switching_while_another_device_owns_the_air_pods", test_comms_does_not_stick_on_switching_while_another_device_owns_the_air_pods),
+    ("test_comms_waits_while_another_device_owns_the_air_pods_then_engages_when_they_come_back", test_comms_waits_while_another_device_owns_the_air_pods_then_engages_when_they_come_back),
+    ("test_comms_another_device_taking_over_releases_then_reengages_when_the_air_pods_come_back", test_comms_another_device_taking_over_releases_then_reengages_when_the_air_pods_come_back),
+    ("test_comms_losing_the_route_mid_engage_does_not_stick_on_switching", test_comms_losing_the_route_mid_engage_does_not_stick_on_switching),
+    ("test_comms_engine_sends_nothing_while_another_device_owns_the_air_pods", test_comms_engine_sends_nothing_while_another_device_owns_the_air_pods),
+    ("test_comms_landing_in_low_stereo_recovers_once_when_output_is_idle", test_comms_landing_in_low_stereo_recovers_once_when_output_is_idle),
+    ("test_comms_low_stereo_recovery_runs_at_most_once_per_enable", test_comms_low_stereo_recovery_runs_at_most_once_per_enable),
+    ("test_comms_listener_storm_coalesces_into_few_scans_off_main_thread", test_comms_listener_storm_coalesces_into_few_scans_off_main_thread),
+    ("test_comms_shutdown_releases_synchronously", test_comms_shutdown_releases_synchronously),
+    ("test_comms_case_reconnect_adopts_already_active_high_stereo_sco", test_comms_case_reconnect_adopts_already_active_high_stereo_sco),
+    ("test_comms_orphaned_idle_low_sco_clears_btfo_and_recovers_high_stereo", test_comms_orphaned_idle_low_sco_clears_btfo_and_recovers_high_stereo),
+    ("test_comms_external_mic_in_low_sco_waits_for_a2_dp", test_comms_external_mic_in_low_sco_waits_for_a2_dp),
+    ("test_comms_external_mic_ending_with_idle_low_sco_cycles_btfo_to_break_hang_timer", test_comms_external_mic_ending_with_idle_low_sco_cycles_btfo_to_break_hang_timer),
+    ("test_comms_external_mic_ending_with_latched_sco_retries_and_recovers", test_comms_external_mic_ending_with_latched_sco_retries_and_recovers),
+    ("test_comms_selecting_a_headset_owned_elsewhere_releases_the_engaged_one", test_comms_selecting_a_headset_owned_elsewhere_releases_the_engaged_one),
+    ("test_comms_unreadable_profile_while_waiting_keeps_waiting", test_comms_unreadable_profile_while_waiting_keeps_waiting),
+    ("test_comms_engine_rereads_the_route_after_the_idle_sco_settle", test_comms_engine_rereads_the_route_after_the_idle_sco_settle),
+    ("test_comms_battery_saver_starts_a_fresh_idle_window_when_the_air_pods_come_back", test_comms_battery_saver_starts_a_fresh_idle_window_when_the_air_pods_come_back),
+    ("test_comms_waiting_for_the_route_stops_polling_while_blocked_and_re_arms_afterwards", test_comms_waiting_for_the_route_stops_polling_while_blocked_and_re_arms_afterwards),
+    ("test_comms_takeover_and_return_when_btfo_written_during_hnet_is_not_latched", test_comms_takeover_and_return_when_btfo_written_during_hnet_is_not_latched),
+    ("test_comms_fake_drops_a_superseded_reconfigure", test_comms_fake_drops_a_superseded_reconfigure),
+    ("test_comms_mid_engage_takeover_survives_unreadable_profile_and_silent_return", test_comms_mid_engage_takeover_survives_unreadable_profile_and_silent_return),
+    ("test_comms_engine_detects_takeover_during_sco_start_without_listener_notification", test_comms_engine_detects_takeover_during_sco_start_without_listener_notification),
+    ("test_comms_hid_recovery_keeps_waiting_until_profile_is_readable", test_comms_hid_recovery_keeps_waiting_until_profile_is_readable),
+    ("test_comms_returning_high_stereo_session_can_be_adopted_after_busy_engage_failure", test_comms_returning_high_stereo_session_can_be_adopted_after_busy_engage_failure),
+    ("test_comms_input_appearing_on_takeover_drains_before_release", test_comms_input_appearing_on_takeover_drains_before_release),
+    ("test_comms_takeover_supersedes_deferred_battery_saver_release", test_comms_takeover_supersedes_deferred_battery_saver_release),
+    ("test_comms_engine_rechecks_ownership_after_volume_preparation", test_comms_engine_rechecks_ownership_after_volume_preparation),
+    ("test_comms_low_sco_return_retries_interrupted_release_before_new_engage", test_comms_low_sco_return_retries_interrupted_release_before_new_engage),
+    ("test_comms_release_remembers_takeover_when_profile_is_unreadable_during_input_drain", test_comms_release_remembers_takeover_when_profile_is_unreadable_during_input_drain),
+    ("test_comms_presets_apply_and_custom_detection_works", test_comms_presets_apply_and_custom_detection_works),
+    ("test_comms_no_mic_prompt_while_setup_guide_is_open", test_comms_no_mic_prompt_while_setup_guide_is_open),
+    ("test_comms_setup_guide_opens_on_first_enable_only", test_comms_setup_guide_opens_on_first_enable_only),
+    ("test_comms_balanced_defers_while_playing_up_to30_minute_hard_cap", test_comms_balanced_defers_while_playing_up_to30_minute_hard_cap),
+    ("test_comms_battery_saver_waits_for_audio_pause_then_releases_and_wakes_on_mic_activity", test_comms_battery_saver_waits_for_audio_pause_then_releases_and_wakes_on_mic_activity),
+    ("test_comms_battery_saver_resets_mic_idle_window_on_headset_reconnect", test_comms_battery_saver_resets_mic_idle_window_on_headset_reconnect),
+    ("test_comms_battery_saver_resets_mic_idle_window_on_system_wake", test_comms_battery_saver_resets_mic_idle_window_on_system_wake),
+    ("test_comms_log_redacts_user_text_only_when_persisted", test_comms_log_redacts_user_text_only_when_persisted),
+    ("test_comms_log_keeps_public_text_numbers_and_booleans", test_comms_log_keeps_public_text_numbers_and_booleans),
+    ("test_comms_log_concatenation_keeps_both_renderings", test_comms_log_concatenation_keeps_both_renderings),
+    ("test_comms_log_persists_only_the_redacted_text", test_comms_log_persists_only_the_redacted_text),
+    ("test_comms_log_memory_keeps_verbatim_text", test_comms_log_memory_keeps_verbatim_text),
+    ("test_comms_log_clear_leaves_only_redacted_persisted_text", test_comms_log_clear_leaves_only_redacted_persisted_text),
 ]
 
 // `scripts/build.sh --test <text>` runs only the tests whose name contains <text>.
 let filter = CommandLine.arguments.dropFirst().first
 for (name, run) in tests where filter.map(name.contains) ?? true {
     let before = failures
-    run()
+    MainActor.assumeIsolated { run() }  // the runner is on the main thread; Comms tests need the main actor
     print(failures == before ? "ok   \(name)" : "FAIL \(name)")
 }
 print(failures == 0 ? "all tests passed" : "\(failures) check(s) failed")

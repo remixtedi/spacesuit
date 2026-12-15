@@ -1,3 +1,4 @@
+import AVFoundation
 import ServiceManagement
 import SwiftUI
 
@@ -38,6 +39,17 @@ struct GeneralPane: View {
                         StatusLabel(text: "Not allowed", color: Theme.accent)
                     }
                 }
+                SettingsRow(title: "Microphone", caption: "Used by Comms for Instant Mic. Nothing is recorded.") {
+                    switch state.comms.micAuthStatus {
+                    case .authorized: StatusLabel(text: "Allowed", color: Theme.on)
+                    case .notDetermined:
+                        Button("Allow", action: state.comms.requestMicrophonePermission).controlSize(.small)
+                        StatusLabel(text: "Not asked yet", color: Theme.textTertiary)
+                    default:
+                        Button("Open Settings", action: Comms.openMicrophoneSettings).controlSize(.small)
+                        StatusLabel(text: "Not allowed", color: Theme.accent)
+                    }
+                }
                 SettingsRow(title: "Wallpaper settings file", caption: "Used by Visor. No permission needed.") {
                     let path = WallpaperStore.file.path
                     if FileManager.default.isWritableFile(atPath: path) {
@@ -59,7 +71,10 @@ struct GeneralPane: View {
         #if !SNAPSHOT // snapshots must not use the network
         .onChange(of: shareUsage) { _, on in if on { Usage.sendIfDue() } else { Usage.forget() } }
         #endif
-        .onAppear { loginStatus = SMAppService.mainApp.status }
+        .onAppear {
+            loginStatus = SMAppService.mainApp.status
+            state.comms.refreshMicrophoneAuthorizationStatus()
+        }
     }
 
     private var loginCaption: String {

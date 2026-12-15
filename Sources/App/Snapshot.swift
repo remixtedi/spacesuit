@@ -8,7 +8,8 @@ import SwiftUI
 enum Snapshot {
     static func run(_ state: AppState) {
         let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SPACESUIT_SNAPSHOT_DIR"] ?? "/tmp")
-        let panes: [(Pane, String)] = [(.jetpack, "jetpack"), (.visor, "visor"), (.general, "general"), (.about, "about")]
+        let panes: [(Pane, String)] = [(.jetpack, "jetpack"), (.visor, "visor"), (.comms, "comms"),
+                                      (.general, "general"), (.about, "about")]
         var steps: [() -> Void] = [{ state.openSettings() }]
         for appearance in ["light", "dark"] {
             steps.append { state.appearance = appearance }
@@ -22,6 +23,15 @@ enum Snapshot {
                 host.frame = NSRect(origin: .zero, size: host.fittingSize)
                 host.appearance = NSApp.appearance
                 capture(host, to: dir.appendingPathComponent("\(appearance)-menu.png"))
+            }
+            // The setup guide is a sheet (its own window), so each step is drawn on its own.
+            for step in 0..<4 {
+                steps.append {
+                    let host = NSHostingView(rootView: CommsSetupGuide(model: state.comms, step: step).environment(state))
+                    host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                    host.appearance = NSApp.appearance
+                    capture(host, to: dir.appendingPathComponent("\(appearance)-comms-guide-\(step + 1).png"))
+                }
             }
         }
         // Search results picked through the same call the button makes (steps are 0.4 s apart):
