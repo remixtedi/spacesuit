@@ -15,6 +15,7 @@ enum Theme {
     static let controlBorder = dynamic(0xD4D4D8, 0x4A4A4E)
     static let tile = dynamic(0xE4E4E7, 0x3A3A3D)        // desktop strip tiles
     static let darkToolTile = dynamic(0x18181B, 0x3F3F46) // Jetpack icon background
+    static let commsToolTile = dynamic(0x52525B, 0x71717A) // Comms icon background
 
     static let textPrimary = dynamic(0x18181B, 0xF4F4F5)
     static let textSecondary = dynamic(0x71717A, 0xA1A1AA)

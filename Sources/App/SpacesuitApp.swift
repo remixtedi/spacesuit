@@ -1,3 +1,4 @@
+import CoreAudio
 import SwiftUI
 
 @main
@@ -30,6 +31,7 @@ struct SpacesuitApp: App {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let state = AppState()
     private var signalSources: [DispatchSourceSignal] = []
@@ -62,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         state.jetpack.stop()
+        state.comms.shutdownForTermination() // AirPods back to normal audio
         #if !SNAPSHOT
         try? FileManager.default.removeItem(at: Wallhaven.cache)
         #endif
@@ -79,14 +82,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-enum Pane: Hashable { case jetpack, visor, general, about }
+enum Pane: Hashable { case jetpack, visor, comms, general, about }
 
+@MainActor
 @Observable
 final class AppState {
     static let settingsWindowID = "settings"
 
     let jetpack = Jetpack()
     let visor = Visor()
+    #if SNAPSHOT
+    // Drawn from a made-up headset: snapshots never touch CoreAudio or the mic.
+    let comms = Comms(previewHeadset: BluetoothHeadsetDevice(
+        outputDeviceID: 1, inputDeviceID: 2, name: "AirPods Pro", outputUID: "snapshot",
+        transportType: kAudioDeviceTransportTypeBluetooth, stereoHFPSupported: true, stereoHFPAllowed: true,
+        stereoHFPEnabled: true, formatSettable: true, currentProfileRaw: nil, nominalSampleRate: 48_000,
+        isOutputRunning: true, isInputRunning: false, isDefaultOutput: true),
+        previewState: .activeHighStereo, previewEnabled: true, previewKeeperHolding: true)
+    #else
+    let comms = Comms()
+    #endif
     var pane: Pane = .jetpack
     /// The setting a search result points at; the pane scrolls to it and tints it briefly.
     var highlight: String?
@@ -155,7 +170,7 @@ struct MenuBarIcon: View {
     }
 
     var body: some View {
-        Image(nsImage: state.jetpack.enabled || state.visor.rotating ? Self.lit : Self.unlit)
+        Image(nsImage: state.jetpack.enabled || state.visor.rotating || state.comms.isEnabled ? Self.lit : Self.unlit)
             .onAppear { state.openWindow = openWindow }
     }
 }

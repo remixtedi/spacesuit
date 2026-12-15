@@ -26,15 +26,17 @@ if [ "${1:-}" = "--test" ]; then
     build/spacesuit-tests "${@:2}"
     fail() { echo "FAIL $*"; exit 1; }
     # Every test function is listed in tests/main.swift; an unlisted one never runs.
-    unlisted=$(comm -23 <(grep -ohE '^func test_[A-Za-z0-9_]+' tests/*.swift | sed 's/^func //' | sort -u) \
+    unlisted=$(comm -23 <(grep -ohE '^(@MainActor )?func test_[A-Za-z0-9_]+' tests/*.swift | sed -E 's/^(@MainActor )?func //' | sort -u) \
                         <(grep -oE '\("test_[A-Za-z0-9_]+"' tests/main.swift | tr -d '("' | sort -u))
     [ -z "$unlisted" ] || fail "tests missing from the tests array in tests/main.swift:" $unlisted
     # Sources/Tools is compiled into the tests without Sources/App, so it stays UI-free.
     ! grep -ln '^import SwiftUI' Sources/Tools/*/*.swift || fail "Sources/Tools must not import SwiftUI"
-    # Each tool keeps its settings under its own prefix (jetpack.*, visor.*, usage.*).
+    # Each tool keeps its settings under its own prefix (jetpack.*, visor.*, comms.*, usage.*).
     for dir in Sources/Tools/*/; do
         tool=$(basename "$dir" | tr '[:upper:]' '[:lower:]')
         keys=$(grep -hE 'efaults|save\(|bool\(|Key = ' "$dir"*.swift | grep -oE '(forKey: |Key = |save\([a-zA-Z]+, |bool\()"[^"]+"' | grep -oE '"[^"]+"' || true)
+        keys+=$'\n'$(sed -n '/enum Keys/,/^    }/p' "$dir"*.swift | grep -oE '"[^"]+"' || true)
+        keys=$(grep . <<< "$keys" || true)
         bad=$(grep -v "^\"$tool\." <<< "$keys" || true)
         [ -z "$bad" ] || fail "settings keys in $dir must start with $tool.:" $bad
     done
@@ -82,6 +84,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSUIElement</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Comms keeps the AirPods mic ready so dictation starts at once. Nothing is recorded.</string>
 </dict>
 </plist>
 PLIST
@@ -95,8 +98,20 @@ IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"
 # and use its Accessibility grant.
 # Notarization (needed to run on other Macs) requires a secure timestamp.
 TIMESTAMP=$([[ "$IDENTITY" == "Developer ID"* ]] && echo --timestamp || true)
-codesign --force --options runtime ${TIMESTAMP} --sign "${IDENTITY:--}" "$APP"
+# The hardened runtime blocks the microphone unless this entitlement is signed in (Comms' Instant Mic).
+ENTITLEMENTS=build/Spacesuit.entitlements
+cat > "$ENTITLEMENTS" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.device.audio-input</key><true/>
+</dict>
+</plist>
+PLIST
+codesign --force --options runtime --entitlements "$ENTITLEMENTS" ${TIMESTAMP} --sign "${IDENTITY:--}" "$APP"
 [[ "$(codesign -dv "$APP" 2>&1)" == *"flags="*"runtime)"* ]] || { echo "FAIL $APP is not signed with the hardened runtime"; exit 1; }
+codesign -d --entitlements - "$APP" 2>/dev/null | grep -q device.audio-input || { echo "FAIL $APP is missing the audio-input entitlement"; exit 1; }
 echo "Built $APP (signed: ${IDENTITY:-ad-hoc})"
 [ -n "$IDENTITY" ] || echo "Ad-hoc signed: macOS drops the Accessibility grant on every rebuild. Reset it with: tccutil reset Accessibility $BUNDLE_ID"
 

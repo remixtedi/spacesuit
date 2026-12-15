@@ -56,7 +56,7 @@ scripts/            build.sh, make-icon.sh
 - **Hardened runtime:** the app must stay signed with the hardened runtime. `build.sh` fails if it isn't.
 - **Tests stay off the real system:** the test build points home paths into a temp folder and stops
   if a test changes the real Ctrl+arrow shortcuts or sends a usage signal.
-- **Settings keys** start with the tool's name (`jetpack.`, `visor.`, `usage.`).
+- **Settings keys** start with the tool's name (`jetpack.`, `visor.`, `comms.`, `usage.`).
 - **App icon:** after changing `Sources/App/Helmet.swift`, run `scripts/make-icon.sh` and commit `Resources/`.
 
 ### Things to be careful with

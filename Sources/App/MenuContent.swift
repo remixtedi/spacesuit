@@ -5,12 +5,12 @@ struct MenuContent: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        let hop = state.jetpack, wall = state.visor
+        let hop = state.jetpack, wall = state.visor, comms = state.comms
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Spacesuit").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.textPrimary)
                 Spacer()
-                Text("\([hop.enabled, wall.rotating].filter { $0 }.count) of 2 tools on")
+                Text("\([hop.enabled, wall.rotating, comms.isEnabled].filter { $0 }.count) of 3 tools on")
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             }
             .padding(EdgeInsets(top: 6, leading: 8, bottom: 8, trailing: 8))
@@ -19,6 +19,12 @@ struct MenuContent: View {
                         isOn: Binding(get: { hop.enabled }, set: { hop.enabled = $0 }))
             ToolMenuRow(kind: .visor, title: "Visor", status: wallStatus,
                         isOn: Binding(get: { wall.rotating }, set: { wall.rotating = $0 }))
+            ToolMenuRow(kind: .comms, title: "Comms", status: comms.isEnabled ? comms.state.badgeText : "Off",
+                        isOn: Binding(get: { comms.isEnabled }, set: { on in
+                            comms.isEnabled = on
+                            // First time on: the setup guide opens in Settings.
+                            if on && comms.showingSetupGuide { close(); state.pane = .comms; state.openSettings() }
+                        }))
 
             MenuSeparator()
             MenuItem(title: "Next Wallpaper", shortcut: "⌘N") { wall.next() }
