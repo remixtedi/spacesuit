@@ -303,3 +303,22 @@ final class CommsBluetoothHIDControllerFixture {
     RunLoop.current.run(until: Date().addingTimeInterval(0.3))
     checkEqual(lister.fetchCount, 1)
 }
+
+// The diagnostics readout names the profile in plain words; an unknown profile falls back to its FourCC.
+func test_comms_audio_mode_label_names_profile_and_rate() {
+    func device(_ profile: UInt32?, _ rate: Double) -> BluetoothHeadsetDevice {
+        BluetoothHeadsetDevice(
+            outputDeviceID: 1, inputDeviceID: 2, name: "AirPods Pro 3", outputUID: "out",
+            transportType: kAudioDeviceTransportTypeBluetooth, stereoHFPSupported: true, stereoHFPAllowed: true,
+            stereoHFPEnabled: true, formatSettable: true, currentProfileRaw: profile, nominalSampleRate: rate,
+            isOutputRunning: false, isInputRunning: false, isDefaultOutput: true
+        )
+    }
+    let sco = BluetoothAudioProfile.sco.rawValue
+    checkEqual(device(sco, 48_000).audioModeLabel, "High Stereo")
+    checkEqual(device(sco, 24_000).audioModeLabel, "Low Stereo")
+    checkEqual(device(sco, 16_000).audioModeLabel, "Mono")
+    checkEqual(device(BluetoothAudioProfile.a2dp.rawValue, 48_000).audioModeLabel, "Normal Audio")
+    checkEqual(device(BluetoothAudioProfile.routedElsewhere.rawValue, 48_000).audioModeLabel, "Another Device (hnet)")
+    checkEqual(device(nil, 0).audioModeLabel, "Unknown")
+}

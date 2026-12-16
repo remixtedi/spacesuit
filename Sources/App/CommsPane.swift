@@ -80,6 +80,19 @@ struct CommsPane: View {
                 }
             }
 
+            // Read-only; Copy above puts these lines at the top of the log.
+            SettingsGroup(title: "Diagnostics") {
+                ForEach(model.diagnostics, id: \.label) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(item.label).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                        Spacer(minLength: 12)
+                        Text(item.value).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.textPrimary)
+                            .multilineTextAlignment(.trailing).textSelection(.enabled)
+                    }
+                    .padding(.vertical, 7)
+                }
+            }
+
             VStack(alignment: .leading, spacing: 10) { CommsNotes() }
         }
         .onAppear(perform: model.refreshMicrophoneAuthorizationStatus)

@@ -201,6 +201,15 @@ struct BluetoothHeadsetDevice: Equatable, Identifiable, Sendable {
         isInSCO && nominalSampleRate >= 44_100.0
     }
 
+    /// The profile in plain words, for diagnostics.
+    var audioModeLabel: String {
+        if isHighStereo { return "High Stereo" }
+        if isLowStereo { return "Low Stereo" }
+        if isDegradedMono { return "Mono" }
+        if isInA2DP { return "Normal Audio" }
+        return profileLabel
+    }
+
     var formattedSampleRate: String {
         guard nominalSampleRate > 0 else { return "—" }
         let khz = nominalSampleRate / 1000.0
