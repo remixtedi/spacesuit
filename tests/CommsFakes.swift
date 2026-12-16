@@ -207,6 +207,9 @@ final class ScriptedHeadsetHardware: BluetoothAudioHardwareProviding, @unchecked
     private var allowed: Bool? = true
     private var shen = true
     private var inputPresent = true
+    /// `nil`: no in-ear properties or ear detection off, like every test before in-ear support.
+    private var budsInEar: Bool?
+    private var externalMic = false
 
     var name = "Test AirPods Pro"
     var modelUID: String?
@@ -277,6 +280,19 @@ final class ScriptedHeadsetHardware: BluetoothAudioHardwareProviding, @unchecked
         }
         fireListeners()
     }
+
+    /// `'iesb'`: whether both buds are in an ear. Fires listeners like BTAudioHALPlugin.
+    func setAllBudsInEar(_ inEar: Bool?) {
+        lock.withLock { budsInEar = inEar }
+        fireListeners()
+    }
+
+    /// Another app (a meeting) running audio input, on any device.
+    func setExternalMicActive(_ active: Bool) {
+        lock.withLock { externalMic = active }
+    }
+
+    func isExternalMicActive(excludingPID: pid_t) -> Bool { lock.withLock { externalMic } }
 
     func setInputPresent(_ present: Bool) {
         lock.withLock { inputPresent = present }
@@ -538,7 +554,8 @@ final class ScriptedHeadsetHardware: BluetoothAudioHardwareProviding, @unchecked
                 nominalSampleRate: sampleRate,
                 isOutputRunning: outputRunning,
                 isInputRunning: inputRunning,
-                isDefaultOutput: true
+                isDefaultOutput: true,
+                allBudsInEar: budsInEar
             )]
             if let otherHeadsetProfile {
                 found.append(BluetoothHeadsetDevice(

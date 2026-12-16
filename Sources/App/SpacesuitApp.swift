@@ -1,5 +1,6 @@
 import CoreAudio
 import SwiftUI
+import UserNotifications
 
 @main
 struct SpacesuitApp: App {
@@ -32,7 +33,7 @@ struct SpacesuitApp: App {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let state = AppState()
     private var signalSources: [DispatchSourceSignal] = []
 
@@ -44,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #else
         // Previews left by a crash or a quit with a preview open.
         try? FileManager.default.removeItem(at: Wallhaven.cache)
+        // Comms' disconnect notification must show even while the settings window is in front.
+        UNUserNotificationCenter.current().delegate = self
         state.jetpack.start()
         state.visor.start()
         Usage.start()
@@ -79,6 +82,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         state.openSettings()
         return false
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
     }
 }
 

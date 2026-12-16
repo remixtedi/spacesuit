@@ -185,6 +185,10 @@ final class CommsBluetoothHIDControllerFixture {
 
     var keeper: RecordingInputKeeper!
 
+    /// Notifications Comms posted, as "title: body".
+    var notifications: [String] = []
+    var notificationAccessGranted = true
+
     init() {
         hardware = ScriptedHeadsetHardware()
         keeper = RecordingInputKeeper(hardware: hardware)
@@ -220,6 +224,8 @@ final class CommsBluetoothHIDControllerFixture {
             timing: timing,
             volumeConfig: volume,
             micAuthorization: { .authorized },
+            requestNotificationAccess: { [unowned self] done in done(self.notificationAccessGranted) },
+            postNotification: { [unowned self] title, body in self.notifications.append("\(title): \(body)") },
             integratesWithSystem: false,
             hidLister: hidLister,
             hidRefreshInterval: hidRefreshInterval
