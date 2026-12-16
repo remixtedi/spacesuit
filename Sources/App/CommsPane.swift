@@ -153,7 +153,7 @@ private struct HeadsetCard: View {
             if model.headsets.count > 1 {
                 Picker("", selection: Binding(get: { model.selectedHeadset?.outputUID },
                                               set: { model.selectedOutputUID = $0 })) {
-                    ForEach(model.headsets) { Text($0.name).tag(Optional($0.outputUID)) }
+                    ForEach(model.headsets) { Text("\($0.name) (\($0.pickerStatus))").tag(Optional($0.outputUID)) }
                 }
                 .labelsHidden().fixedSize().controlSize(.small)
             }

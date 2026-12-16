@@ -93,6 +93,7 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_comms_unsupported_headset_is_neither_usable_nor_hid_blocked", test_comms_unsupported_headset_is_neither_usable_nor_hid_blocked),
     ("test_comms_discovery_order_puts_usable_then_hid_blocked_then_unsupported", test_comms_discovery_order_puts_usable_then_hid_blocked_then_unsupported),
     ("test_comms_blocked_state_badge", test_comms_blocked_state_badge),
+    ("test_comms_picker_status_per_headset", test_comms_picker_status_per_headset),
     ("test_comms_below_high_stereo_states", test_comms_below_high_stereo_states),
     ("test_comms_notifies_when_worn_airpods_drop_during_a_call", test_comms_notifies_when_worn_airpods_drop_during_a_call),
     ("test_comms_no_notification_when_airpods_are_taken_off", test_comms_no_notification_when_airpods_are_taken_off),

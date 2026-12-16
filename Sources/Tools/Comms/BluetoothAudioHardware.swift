@@ -210,6 +210,15 @@ struct BluetoothHeadsetDevice: Equatable, Identifiable, Sendable {
         isInSCO && nominalSampleRate >= 44_100.0
     }
 
+    /// Shown after the name in the Comms headset picker.
+    var pickerStatus: String {
+        if isRoutedElsewhere { return "In use on another device" }
+        if isBlockedByHID { return "Blocked by a Bluetooth keyboard or mouse" }
+        if !canUseStereoHFP { return "Unsupported" }
+        if isInSCO { return "\(audioModeLabel) · \(formattedSampleRate)" }
+        return audioModeLabel
+    }
+
     /// The profile in plain words, for diagnostics.
     var audioModeLabel: String {
         if isHighStereo { return "High Stereo" }

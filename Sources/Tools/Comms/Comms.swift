@@ -594,7 +594,8 @@ final class Comms {
         previewHeadset: BluetoothHeadsetDevice?,
         previewState: CommsState,
         previewEnabled: Bool,
-        previewKeeperHolding: Bool
+        previewKeeperHolding: Bool,
+        previewHIDDevices: [String] = []
     ) {
         self.defaults = .standard
         self.hardware = CoreAudioBluetoothHardware.shared
@@ -634,6 +635,7 @@ final class Comms {
         self.selectedHeadset = previewHeadset
         self.state = previewState
         self.isKeeperHolding = previewKeeperHolding
+        self.connectedHIDDevices = previewHIDDevices
     }
 
     // MARK: - Public Actions

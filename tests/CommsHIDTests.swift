@@ -340,3 +340,21 @@ func test_comms_audio_mode_label_names_profile_and_rate() {
     checkEqual(device(BluetoothAudioProfile.routedElsewhere.rawValue, 48_000).audioModeLabel, "Another Device (hnet)")
     checkEqual(device(nil, 0).audioModeLabel, "Unknown")
 }
+
+// The headset picker shows each headset's status after its name.
+func test_comms_picker_status_per_headset() {
+    func device(shsp: Bool = true, shal: Bool? = true, btfo: Bool = true, _ profile: BluetoothAudioProfile?, _ rate: Double = 48_000) -> BluetoothHeadsetDevice {
+        BluetoothHeadsetDevice(
+            outputDeviceID: 1, inputDeviceID: 2, name: "AirPods Pro 3", outputUID: "out",
+            transportType: kAudioDeviceTransportTypeBluetooth, stereoHFPSupported: shsp, stereoHFPAllowed: shal,
+            stereoHFPEnabled: true, formatSettable: btfo, currentProfileRaw: profile?.rawValue, nominalSampleRate: rate,
+            isOutputRunning: false, isInputRunning: false, isDefaultOutput: true
+        )
+    }
+    checkEqual(device(.sco).pickerStatus, "High Stereo · 48 kHz")
+    checkEqual(device(.sco, 24_000).pickerStatus, "Low Stereo · 24 kHz")
+    checkEqual(device(.a2dp).pickerStatus, "Normal Audio")
+    checkEqual(device(shal: false, .a2dp).pickerStatus, "Blocked by a Bluetooth keyboard or mouse")
+    checkEqual(device(shsp: false, btfo: false, .a2dp).pickerStatus, "Unsupported")
+    checkEqual(device(.routedElsewhere).pickerStatus, "In use on another device")
+}
