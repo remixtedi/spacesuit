@@ -68,7 +68,27 @@ fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
-"${SWIFTC[@]}" -parse-as-library Sources/*/*.swift Sources/Tools/*/*.swift -o "$APP/Contents/MacOS/Spacesuit"
+# Whole-module, so the compiler writes one const-values file for the App Intents metadata below.
+INTENTS=build/intents
+rm -rf "$INTENTS" && mkdir -p "$INTENTS"
+echo '["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutsProvider","AppIntentsPackage"]' > "$INTENTS/protocols.json"
+"${SWIFTC[@]}" -parse-as-library -wmo -module-name Spacesuit Sources/*/*.swift Sources/Tools/*/*.swift -o "$APP/Contents/MacOS/Spacesuit" \
+    -Xfrontend -const-gather-protocols-file -Xfrontend "$INTENTS/protocols.json" -emit-const-values-path "$INTENTS/Spacesuit.swiftconstvalues"
+# Shortcuts only lists the app's actions (Sources/App/CommsIntents.swift) if Contents/Resources has
+# Metadata.appintents. Xcode makes it with this tool; it runs the same way outside Xcode.
+ls "$PWD"/Sources/*/*.swift "$PWD"/Sources/Tools/*/*.swift > "$INTENTS/sources.txt"
+echo "$PWD/$INTENTS/Spacesuit.swiftconstvalues" > "$INTENTS/constvalues.txt"
+"$(xcrun --find appintentsmetadataprocessor)" --output "$APP/Contents/Resources" \
+    --toolchain-dir "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain" --module-name Spacesuit \
+    --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" --xcode-version "$(xcodebuild -version | awk '/Build version/ {print $3}')" \
+    --platform-family macOS --deployment-target 26.0 --target-triple "$(uname -m)-apple-macos26.0" \
+    --binary-file "$APP/Contents/MacOS/Spacesuit" --source-file-list "$INTENTS/sources.txt" \
+    --swift-const-vals-list "$INTENTS/constvalues.txt" --force > "$INTENTS/processor.log" 2>&1 ||
+    { cat "$INTENTS/processor.log"; echo "FAIL appintentsmetadataprocessor"; exit 1; }
+for intent in EngageHighStereoIntent ReleaseHighStereoIntent CommsStatusIntent; do
+    grep -q "\"$intent\"" "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata" ||
+        { echo "FAIL Shortcuts action $intent is missing from Metadata.appintents"; exit 1; }
+done
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
