@@ -58,6 +58,10 @@ struct CommsPane: View {
                     SettingsRow(title: "Pause on screen lock", caption: "Off by default, so locking doesn't cut a call or song short.") {
                         Switch(isOn: $model.pauseOnScreenLock)
                     }
+                    SettingsRow(title: "Notify if AirPods drop during a call",
+                                caption: "When they disconnect while worn and another app is using the mic.") {
+                        Switch(isOn: $model.notifyOnDisconnect)
+                    }
                 }
             }
             .disabled(!model.isEnabled)

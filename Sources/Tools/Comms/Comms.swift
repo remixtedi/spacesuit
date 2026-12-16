@@ -4,6 +4,7 @@ import CoreAudio
 import CoreGraphics
 import Foundation
 import Observation
+import UserNotifications
 
 enum CommsState: Equatable {
     case off
@@ -242,6 +243,22 @@ final class Comms {
         }
     }
 
+    /// Post a notification when the AirPods drop while worn and another app is using the mic.
+    /// Asks for notification permission when turned on, and turns itself off if refused.
+    var notifyOnDisconnect: Bool {
+        didSet {
+            defaults.set(notifyOnDisconnect, forKey: Keys.notifyOnDisconnect)
+            guard notifyOnDisconnect, !oldValue else { return }
+            requestNotificationAccess { [weak self] granted in
+                guard !granted else { return }
+                Self.onMain {
+                    EventLog.shared.log("Notification permission refused; turning off disconnect notifications")
+                    self?.notifyOnDisconnect = false
+                }
+            }
+        }
+    }
+
     var autoEnableOnConnect: Bool {
         didSet {
             defaults.set(autoEnableOnConnect, forKey: Keys.autoEnableOnConnect)
@@ -391,6 +408,7 @@ final class Comms {
         static let isEnabled = "comms.isEnabled"
         static let prewarmMic = "comms.prewarmMic"
         static let autoEnableOnConnect = "comms.autoEnableOnConnect"
+        static let notifyOnDisconnect = "comms.notifyOnDisconnect"
         static let pauseOnSleep = "comms.pauseOnSleep"
         static let pauseOnScreenLock = "comms.pauseOnScreenLock"
         static let deferReleaseWhilePlaying = "comms.deferReleaseWhilePlaying"
@@ -406,6 +424,8 @@ final class Comms {
     private let timing: HighStereoTimingConfig
     private let micAuthorization: () -> AVAuthorizationStatus
     private let requestMicAccess: (@escaping @Sendable (Bool) -> Void) -> Void
+    private let requestNotificationAccess: (@escaping @Sendable (Bool) -> Void) -> Void
+    private let postNotification: (_ title: String, _ body: String) -> Void
     private let volumeController: StereoHFPVolumeController
     private let engine: HighStereoTransitionEngine
     /// btfo writes and InputKeeper start/stop, serialized by `engine`.
@@ -476,6 +496,17 @@ final class Comms {
         requestMicAccess: @escaping (@escaping @Sendable (Bool) -> Void) -> Void = {
             AVCaptureDevice.requestAccess(for: .audio, completionHandler: $0)
         },
+        requestNotificationAccess: @escaping (@escaping @Sendable (Bool) -> Void) -> Void = { done in
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in done(granted) }
+        },
+        postNotification: @escaping (_ title: String, _ body: String) -> Void = { title, body in
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        },
         integratesWithSystem: Bool = true,
         hidLister: BluetoothHIDDeviceListing = IORegistryBluetoothHIDLister(),
         hidRefreshInterval: TimeInterval = 15
@@ -492,6 +523,8 @@ final class Comms {
         self.timing = timing
         self.micAuthorization = micAuthorization
         self.requestMicAccess = requestMicAccess
+        self.requestNotificationAccess = requestNotificationAccess
+        self.postNotification = postNotification
         self.micAuthStatus = micAuthorization()
         self.hidLister = hidLister
         self.hidRefreshInterval = hidRefreshInterval
@@ -508,6 +541,7 @@ final class Comms {
         self.isEnabled = boolPref(Keys.isEnabled, default: false)
         self.prewarmMic = boolPref(Keys.prewarmMic, default: true)
         self.autoEnableOnConnect = boolPref(Keys.autoEnableOnConnect, default: false)
+        self.notifyOnDisconnect = boolPref(Keys.notifyOnDisconnect, default: false)
         self.pauseOnSleep = boolPref(Keys.pauseOnSleep, default: true)
         self.pauseOnScreenLock = boolPref(Keys.pauseOnScreenLock, default: false)
         self.deferReleaseWhilePlaying = boolPref(Keys.deferReleaseWhilePlaying, default: true)
@@ -567,12 +601,15 @@ final class Comms {
         self.timing = .default
         self.micAuthorization = { .authorized }
         self.requestMicAccess = { $0(true) }
+        self.requestNotificationAccess = { $0(true) }
+        self.postNotification = { _, _ in }
         self.micAuthStatus = .authorized
         self.hidLister = IORegistryBluetoothHIDLister()
         self.hidRefreshInterval = 15
         self.isEnabled = previewEnabled
         self.prewarmMic = true
         self.autoEnableOnConnect = true
+        self.notifyOnDisconnect = false
         self.pauseOnSleep = true
         self.pauseOnScreenLock = false
         self.deferReleaseWhilePlaying = true
@@ -710,7 +747,7 @@ final class Comms {
         let hw = hardware
         let registry = listenerRegistry
         let preferredUID = selectedOutputUID
-        let checkExternalMic = (idlePauseMode == .micActivity)
+        let checkExternalMic = idlePauseMode == .micActivity || (notifyOnDisconnect && isEnabled)
         let ownPID = getpid()
         discoveryQueue.async { [weak self] in
             let (discovered, externalMic): ([BluetoothHeadsetDevice], Bool) = autoreleasepool {
@@ -739,12 +776,26 @@ final class Comms {
 
     private func finishDiscovery(_ discovered: [BluetoothHeadsetDevice], externalMicActive: Bool) {
         discoveryInFlight = false
+        notifyIfDroppedDuringCall(discovered, micActive: lastKnownExternalMicActive || externalMicActive)
         lastKnownExternalMicActive = externalMicActive
         applyDiscovery(discovered)
         if discoveryPending {
             discoveryPending = false
             refreshDevices()
         }
+    }
+
+    /// The selected AirPods vanished while another app was using the mic (before the drop, or after it on
+    /// another mic). Taking them off also removes the device about 0.5 s after the last bud comes out, so
+    /// stay quiet when the last scan saw a bud out of an ear.
+    private func notifyIfDroppedDuringCall(_ discovered: [BluetoothHeadsetDevice], micActive: Bool) {
+        guard notifyOnDisconnect, isEnabled, micActive,
+              let previous = selectedHeadset,
+              !discovered.contains(where: { $0.outputUID == previous.outputUID }),
+              previous.allBudsInEar != false
+        else { return }
+        EventLog.shared.log("\(previous.name) disconnected while another app was using the mic; posting a notification")
+        postNotification("AirPods disconnected", "\(previous.name) disconnected while another app was using the mic.")
     }
 
     private func applyDiscovery(_ discovered: [BluetoothHeadsetDevice]) {
@@ -1732,7 +1783,9 @@ private final class DeviceListenerRegistry: @unchecked Sendable {
                 BluetoothAudioProperty.stereoHFPEnabled,
                 kAudioDevicePropertyNominalSampleRate,
                 kAudioDevicePropertyDeviceIsRunningSomewhere,
-                kAudioDevicePropertyDeviceIsAlive
+                kAudioDevicePropertyDeviceIsAlive,
+                // Rescans when a bud comes out, so the last scan before a take-off sees it.
+                BluetoothAudioProperty.inEarStatus
             ] {
                 if let token = addListener(objectID: outID, selector: sel) {
                     deviceListeners.append(token)

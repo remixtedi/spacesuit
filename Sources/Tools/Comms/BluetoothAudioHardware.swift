@@ -18,6 +18,11 @@ enum BluetoothAudioProperty {
     static let format: AudioObjectPropertySelector = 0x6274_666F
     /// `'avcp'` — kBluetoothAudioDevicePropertyCurrentAudioProfile (UInt32 FourCC)
     static let currentAudioProfile: AudioObjectPropertySelector = 0x6176_6370
+    /// `'iesb'` — in-ear status of both buds (two UInt32s: primary, secondary; 1 = in ear, 2 = out).
+    /// Read on AirPods Pro, macOS 27.3. The only in-ear property whose listener fires.
+    static let inEarStatus: AudioObjectPropertySelector = 0x6965_7362
+    /// `'iede'` — Automatic Ear Detection is on (UInt32: 0 or 1). `'iesb'` means nothing while it's 0.
+    static let inEarDetectEnabled: AudioObjectPropertySelector = 0x6965_6465
 
     static let formatDictionaryKeyName = "kBluetoothAudioDevicePropertyFormat"
 
@@ -85,6 +90,8 @@ struct BluetoothHeadsetDevice: Equatable, Identifiable, Sendable {
     let isOutputRunning: Bool
     let isInputRunning: Bool
     let isDefaultOutput: Bool
+    /// Both buds report in-ear. `nil` when unknown: no in-ear properties, or ear detection is off.
+    let allBudsInEar: Bool?
 
     init(
         outputDeviceID: AudioDeviceID,
@@ -101,7 +108,8 @@ struct BluetoothHeadsetDevice: Equatable, Identifiable, Sendable {
         nominalSampleRate: Double,
         isOutputRunning: Bool,
         isInputRunning: Bool,
-        isDefaultOutput: Bool
+        isDefaultOutput: Bool,
+        allBudsInEar: Bool? = nil
     ) {
         self.outputDeviceID = outputDeviceID
         self.inputDeviceID = inputDeviceID
@@ -118,6 +126,7 @@ struct BluetoothHeadsetDevice: Equatable, Identifiable, Sendable {
         self.isOutputRunning = isOutputRunning
         self.isInputRunning = isInputRunning
         self.isDefaultOutput = isDefaultOutput
+        self.allBudsInEar = allBudsInEar
     }
 
     /// The headset supports Stereo HFP, but a connected Bluetooth keyboard/mouse/controller blocks it (`shal=0`).
@@ -243,6 +252,8 @@ protocol BluetoothAudioHardwareProviding: AnyObject, Sendable {
     func stereoHFPEnabled(_ deviceID: AudioDeviceID) -> Bool
     func isFormatSettable(_ deviceID: AudioDeviceID) -> Bool
     func currentAudioProfile(_ deviceID: AudioDeviceID) -> UInt32?
+    /// `'iesb'` gated on `'iede'`; `nil` when unknown. Fakes that don't care get `nil` from the default below.
+    func allBudsInEar(_ deviceID: AudioDeviceID) -> Bool?
     @discardableResult
     func setBluetoothFormat(_ deviceID: AudioDeviceID, format: UInt32) -> OSStatus
 
@@ -559,6 +570,26 @@ final class CoreAudioBluetoothHardware: BluetoothAudioHardwareProviding, @unchec
         return getUInt32Property(objectID: deviceID, selector: BluetoothAudioProperty.stereoHFPEnabled) == 1
     }
 
+    func allBudsInEar(_ deviceID: AudioDeviceID) -> Bool? {
+        guard deviceID != 0,
+              getUInt32Property(objectID: deviceID, selector: BluetoothAudioProperty.inEarDetectEnabled) == 1
+        else { return nil }
+        var address = AudioObjectPropertyAddress(
+            mSelector: BluetoothAudioProperty.inEarStatus,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var statuses: [UInt32] = [0, 0]
+        var size = UInt32(MemoryLayout<UInt32>.size * statuses.count)
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &statuses) == noErr, size >= 4 else {
+            return nil
+        }
+        let read = statuses.prefix(Int(size) / MemoryLayout<UInt32>.size)
+        // Only 1 (in) and 2 (out) have been seen; anything else stays unknown.
+        guard read.allSatisfy({ $0 == 1 || $0 == 2 }) else { return nil }
+        return read.allSatisfy { $0 == 1 }
+    }
+
     func isFormatSettable(_ deviceID: AudioDeviceID) -> Bool {
         guard deviceID != 0 else { return false }
         var address = AudioObjectPropertyAddress(
@@ -762,6 +793,7 @@ final class CoreAudioBluetoothHardware: BluetoothAudioHardwareProviding, @unchec
 
 extension BluetoothAudioHardwareProviding {
     func deviceModelUID(_ deviceID: AudioDeviceID) -> String? { nil }
+    func allBudsInEar(_ deviceID: AudioDeviceID) -> Bool? { nil }
     func isExternalMicActive(excludingPID: pid_t) -> Bool { false }
 
     // MARK: - Device Discovery
@@ -806,7 +838,8 @@ extension BluetoothAudioHardwareProviding {
                 nominalSampleRate: nominalSampleRate(dev),
                 isOutputRunning: isRunningSomewhere(dev),
                 isInputRunning: inputID.map { isRunningSomewhere($0) } ?? false,
-                isDefaultOutput: dev == defaultOut
+                isDefaultOutput: dev == defaultOut,
+                allBudsInEar: allBudsInEar(dev)
             ))
         }
 
