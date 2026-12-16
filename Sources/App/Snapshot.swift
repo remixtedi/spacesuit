@@ -47,7 +47,8 @@ enum Snapshot {
         steps.append {}
         steps.append { expectTint(false, capture(window(), to: dir.appendingPathComponent("reveal-faded.png"))) }
         steps.append {
-            for (image, name) in [(MenuBarIcon.lit, "menubar-icon"), (MenuBarIcon.unlit, "menubar-icon-off")] {
+            for (image, name) in [(MenuBarIcon.lit, "menubar-icon"), (MenuBarIcon.unlit, "menubar-icon-off"),
+                                  (MenuBarIcon.belowHighStereo, "menubar-icon-below-high-stereo")] {
                 let url = dir.appendingPathComponent("\(name).png")
                 if let tiff = image.tiffRepresentation {
                     try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: url)

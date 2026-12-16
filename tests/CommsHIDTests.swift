@@ -115,6 +115,18 @@ func test_comms_blocked_state_badge() {
     checkFalse(state.isActivelyEngaged)
 }
 
+// The menu bar badge: on, but not in 48 kHz.
+func test_comms_below_high_stereo_states() {
+    checkTrue(CommsState.blockedByBluetoothHID(devices: []).isBelowHighStereo)
+    checkTrue(CommsState.activeLowOrDegraded(sampleRate: 16_000).isBelowHighStereo)
+    checkTrue(CommsState.activeLowOrDegraded(sampleRate: 24_000).isBelowHighStereo)
+    checkFalse(CommsState.activeLowOrDegraded(sampleRate: 0).isBelowHighStereo, "rate not known yet")
+    for state: CommsState in [.off, .enabling, .activeHighStereo, .pendingAudioPause, .noSupportedDevice,
+                              .pausedForIdleOrLock(reason: "Idle")] {
+        checkFalse(state.isBelowHighStereo)
+    }
+}
+
 final class CommsBluetoothHIDRecordFixture {
     init() {}
 

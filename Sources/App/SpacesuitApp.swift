@@ -151,7 +151,8 @@ final class AppState {
 }
 
 /// The helmet in the menu bar, drawn as a template image so it follows the menu bar's color.
-/// The visor goes hollow when every tool is off.
+/// The visor goes hollow when every tool is off; a badge shows when Comms is on but the AirPods
+/// aren't in High Stereo.
 struct MenuBarIcon: View {
     @Environment(AppState.self) private var state
     @Environment(\.openWindow) private var openWindow
@@ -159,18 +160,45 @@ struct MenuBarIcon: View {
     /// Rendered once each from the same shape the About page uses.
     @MainActor static let lit = render(lit: true)
     @MainActor static let unlit = render(lit: false)
+    @MainActor static let belowHighStereo = render(lit: true, badge: true)
 
-    @MainActor private static func render(lit: Bool) -> NSImage {
-        let renderer = ImageRenderer(content: HelmetMark(size: 18, lineWidth: 1.6, color: .black, lit: lit))
+    @MainActor private static func render(lit: Bool, badge: Bool = false) -> NSImage {
+        // The badge sits on the helmet's top-right edge, with a gap cut around it so it reads as a
+        // separate dot in a one-color template image.
+        let helmet = HelmetMark(size: 18, lineWidth: 1.6, color: .black, lit: lit)
+        let mark = ZStack(alignment: .topTrailing) {
+            if badge {
+                helmet.mask(BadgeGap().fill(style: FillStyle(eoFill: true)))
+                Circle().frame(width: 4.5, height: 4.5).padding(1.25)
+            } else {
+                helmet
+            }
+        }
+        let renderer = ImageRenderer(content: mark)
         renderer.scale = 2
         let image = renderer.nsImage ?? NSImage()
         image.isTemplate = true
-        image.accessibilityDescription = lit ? "Spacesuit" : "Spacesuit, all tools off"
+        image.accessibilityDescription = badge ? "Spacesuit, AirPods not in High Stereo"
+            : lit ? "Spacesuit" : "Spacesuit, all tools off"
         return image
     }
 
+    private var image: NSImage {
+        if state.comms.isEnabled && state.comms.state.isBelowHighStereo { return Self.belowHighStereo }
+        return state.jetpack.enabled || state.visor.rotating || state.comms.isEnabled ? Self.lit : Self.unlit
+    }
+
     var body: some View {
-        Image(nsImage: state.jetpack.enabled || state.visor.rotating || state.comms.isEnabled ? Self.lit : Self.unlit)
+        Image(nsImage: image)
             .onAppear { state.openWindow = openWindow }
+    }
+}
+
+/// Everything but a 7 pt circle in the top-right corner, centred on the badge.
+private struct BadgeGap: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(r)
+        p.addEllipse(in: CGRect(x: r.maxX - 7, y: r.minY, width: 7, height: 7))
+        return p
     }
 }

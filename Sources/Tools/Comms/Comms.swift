@@ -54,6 +54,16 @@ enum CommsState: Equatable {
         }
     }
 
+    /// On, but not in 48 kHz: Low Stereo, 16 kHz mono, or blocked by a Bluetooth keyboard or mouse.
+    /// The menu bar icon shows a badge for these.
+    var isBelowHighStereo: Bool {
+        switch self {
+        case .activeLowOrDegraded(let rate): return rate > 0
+        case .blockedByBluetoothHID: return true
+        default: return false
+        }
+    }
+
     var isActivelyEngaged: Bool {
         switch self {
         case .enabling, .activeHighStereo, .activeLowOrDegraded:
