@@ -1,4 +1,5 @@
 #if SNAPSHOT
+import CoreAudio
 import SwiftUI
 
 // Dev-only (scripts/build.sh --snapshot): renders every pane in light and dark,
@@ -6,6 +7,27 @@ import SwiftUI
 // The app draws its own views, so no Screen Recording permission is needed.
 @MainActor
 enum Snapshot {
+    /// Made-up headsets for the guide's AirPods check: waiting, blocked by a keyboard, unsupported.
+    private static func guideCheckStates() -> [(String, Comms)] {
+        func headset(_ name: String, supported: Bool, allowed: Bool) -> BluetoothHeadsetDevice {
+            BluetoothHeadsetDevice(
+                outputDeviceID: 1, inputDeviceID: 2, name: name, outputUID: "snapshot-\(name)",
+                transportType: kAudioDeviceTransportTypeBluetooth, stereoHFPSupported: supported,
+                stereoHFPAllowed: allowed, stereoHFPEnabled: false, formatSettable: supported,
+                currentProfileRaw: BluetoothAudioProfile.a2dp.rawValue, nominalSampleRate: 48_000,
+                isOutputRunning: false, isInputRunning: false, isDefaultOutput: true)
+        }
+        return [
+            ("waiting", Comms(previewHeadset: nil, previewState: .noSupportedDevice, previewEnabled: false,
+                              previewKeeperHolding: false)),
+            ("blocked", Comms(previewHeadset: headset("AirPods Pro", supported: true, allowed: false),
+                              previewState: .blockedByBluetoothHID(devices: ["Magic Keyboard"]), previewEnabled: false,
+                              previewKeeperHolding: false, previewHIDDevices: ["Magic Keyboard"])),
+            ("unsupported", Comms(previewHeadset: headset("AirPods (2nd generation)", supported: false, allowed: true),
+                                  previewState: .noSupportedDevice, previewEnabled: false, previewKeeperHolding: false)),
+        ]
+    }
+
     static func run(_ state: AppState) {
         let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SPACESUIT_SNAPSHOT_DIR"] ?? "/tmp")
         let panes: [(Pane, String)] = [(.jetpack, "jetpack"), (.visor, "visor"), (.comms, "comms"),
@@ -31,6 +53,15 @@ enum Snapshot {
                     host.frame = NSRect(origin: .zero, size: host.fittingSize)
                     host.appearance = NSApp.appearance
                     capture(host, to: dir.appendingPathComponent("\(appearance)-comms-guide-\(step + 1).png"))
+                }
+            }
+            // The "Check your AirPods" step in the states other than ready.
+            for (name, comms) in guideCheckStates() {
+                steps.append {
+                    let host = NSHostingView(rootView: CommsSetupGuide(model: comms, step: 1).environment(state))
+                    host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                    host.appearance = NSApp.appearance
+                    capture(host, to: dir.appendingPathComponent("\(appearance)-comms-guide-2-\(name).png"))
                 }
             }
         }
