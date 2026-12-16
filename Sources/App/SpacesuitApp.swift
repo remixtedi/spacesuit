@@ -36,6 +36,13 @@ struct SpacesuitApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let state = AppState()
     private var signalSources: [DispatchSourceSignal] = []
+    /// Shortcuts actions reach the app through this: NSApp.delegate is SwiftUI's own adaptor object.
+    private(set) static weak var shared: AppDelegate?
+
+    override init() {
+        super.init()
+        Self.shared = self
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         state.applyAppearance()
