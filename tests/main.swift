@@ -93,6 +93,7 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_comms_unsupported_headset_is_neither_usable_nor_hid_blocked", test_comms_unsupported_headset_is_neither_usable_nor_hid_blocked),
     ("test_comms_discovery_order_puts_usable_then_hid_blocked_then_unsupported", test_comms_discovery_order_puts_usable_then_hid_blocked_then_unsupported),
     ("test_comms_blocked_state_badge", test_comms_blocked_state_badge),
+    ("test_comms_below_high_stereo_states", test_comms_below_high_stereo_states),
     ("test_comms_audio_mode_label_names_profile_and_rate", test_comms_audio_mode_label_names_profile_and_rate),
     ("test_comms_keeps_connected_bluetooth_input_devices_deduped_in_order", test_comms_keeps_connected_bluetooth_input_devices_deduped_in_order),
     ("test_comms_ignores_non_bluetooth_non_input_and_unnamed_devices", test_comms_ignores_non_bluetooth_non_input_and_unnamed_devices),
