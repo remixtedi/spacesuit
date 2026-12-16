@@ -36,7 +36,7 @@ struct CommsPane: View {
                         .labelsHidden().fixedSize().controlSize(.small)
                     }
                     SettingsRow(title: "Instant Mic",
-                                caption: "Keeps the AirPods mic link warm so dictation and calls start in under 0.1 s. Nothing is recorded.") {
+                                caption: "Removes about 50 ms of silence when the mic starts after being idle. Nothing is recorded.") {
                         Switch(isOn: $model.prewarmMic)
                     }
                     SettingsRow(title: "Pause when idle", caption: "Back to normal audio after a while, to save battery.") {

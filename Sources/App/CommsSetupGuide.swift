@@ -136,7 +136,7 @@ struct CommsSetupGuide: View {
 
     private var microphone: some View {
         VStack(alignment: .leading, spacing: 16) {
-            heading("Instant Mic", "Keeps the mic link open so dictation and calls start in under 0.1 s. Nothing is recorded.")
+            heading("Instant Mic", "Keeps the mic link open, so the mic doesn't start with about 50 ms of silence after being idle. Nothing is recorded.")
             HStack(spacing: 12) {
                 Image(systemName: "mic.fill").font(.system(size: 15)).foregroundStyle(.white)
                     .frame(width: 30, height: 30).background(RoundedRectangle(cornerRadius: 8).fill(Theme.accent))

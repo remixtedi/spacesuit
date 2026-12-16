@@ -1,8 +1,10 @@
 import CoreAudio
 import Foundation
 
-/// Keeps an AirPods CoreAudio input device warm for <100ms mic startup by attaching a silent
+/// Keeps an AirPods CoreAudio input device warm by attaching a silent
 /// dummy IOProc with `kAudioDevicePropertyIOProcStreamUsage` zeroed out for every input and output stream.
+/// Measured on AirPods Pro in High Stereo (macOS 27.3): a new input IOProc gets its first non-silent
+/// sample in ~33 ms with the keeper running, ~78 ms after 45 s idle without it (issue #17).
 final class InputKeeper: @unchecked Sendable {
     private let lock = NSLock()
     private let listenerQueue = DispatchQueue(label: "com.remixtedi.spacesuit.comms.inputKeeper", qos: .utility)
