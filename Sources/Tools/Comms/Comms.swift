@@ -636,8 +636,34 @@ final class Comms {
         }
     }
 
+    /// The current state as label/value pairs, for the Comms page and the top of a copied log.
+    var diagnostics: [(label: String, value: String)] {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        guard let headset = selectedHeadset else {
+            return [("Headset", "None"), ("App version", version)]
+        }
+        func flag(_ value: Bool?) -> String { value.map { $0 ? "1" : "0" } ?? "—" }
+        let hid: String
+        if !connectedHIDDevices.isEmpty {
+            hid = connectedHIDDevices.joined(separator: ", ")
+        } else {
+            // Names are only looked up while blocked or in mono (see refreshHIDDevicesIfNeeded).
+            hid = headset.isBlockedByHID || headset.isDegradedMono ? "None" : "Not checked"
+        }
+        return [
+            ("Profile", headset.audioModeLabel),
+            ("Sample rate", headset.formattedSampleRate),
+            ("Flags", "shsp=\(flag(headset.stereoHFPSupported)) shal=\(flag(headset.stereoHFPAllowed)) "
+                + "shen=\(flag(headset.stereoHFPEnabled)) btfo=\(flag(headset.formatSettable))"),
+            ("Device IDs", "output \(headset.outputDeviceID), input \(headset.inputDeviceID.map { "\($0)" } ?? "—")"),
+            ("Bluetooth keyboards and mice", hid),
+            ("App version", version),
+        ]
+    }
+
     func copyDiagnosticsLog() {
-        let dump = EventLog.shared.formattedDump()
+        let state = diagnostics.map { "\($0.label): \($0.value)" }.joined(separator: "\n")
+        let dump = state + "\n\n" + EventLog.shared.formattedDump()
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(dump, forType: .string)
     }
