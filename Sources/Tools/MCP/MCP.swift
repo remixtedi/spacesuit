@@ -12,6 +12,7 @@ enum MCPCommand: Equatable {
     case listDesktops, switchDesktop(Target)
     case commsStatus, engageHighStereo, releaseHighStereo
     case visorStatus, nextWallpaper, restoreWallpaper
+    case setWallpaperInterval(minutes: Int), setWallpaperShuffle(Bool)
 
     init(_ request: MCPRequest) throws {
         guard let tool = MCPTool(rawValue: request.tool) else { throw MCPWire.Failure("Unknown tool: \(request.tool)") }
@@ -30,6 +31,14 @@ enum MCPCommand: Equatable {
         case .visorStatus: self = .visorStatus
         case .nextWallpaper: self = .nextWallpaper
         case .restoreWallpaper: self = .restoreWallpaper
+        case .setWallpaperInterval:
+            guard let minutes = request.minutes, Visor.intervalRange.contains(TimeInterval(minutes) * 60) else {
+                throw MCPWire.Failure("Give minutes, a whole number from 1 to 10080 (one week).")
+            }
+            self = .setWallpaperInterval(minutes: minutes)
+        case .setWallpaperShuffle:
+            guard let shuffle = request.shuffle else { throw MCPWire.Failure("Give shuffle: true or false.") }
+            self = .setWallpaperShuffle(shuffle)
         }
     }
 }

@@ -46,7 +46,8 @@ for tool in MCPTool.allCases {
         annotations: tool.readOnly ? [.readOnly, .closedWorld] : [.nonDestructive, .closedWorld])
     ) { arguments, _ in
         await call(MCPRequest(tool: tool.rawValue, index: arguments["index"]?.intValue,
-                              direction: arguments["direction"]?.stringValue))
+                              direction: arguments["direction"]?.stringValue,
+                              minutes: arguments["minutes"]?.intValue, shuffle: arguments["shuffle"]?.boolValue))
     }
 }
 

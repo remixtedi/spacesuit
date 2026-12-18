@@ -1,8 +1,8 @@
 import Foundation
 
 // What each MCP tool call does in the app: the same actions as the menu, the settings pages
-// and the Shortcuts actions. Nothing here approves or trashes Visor pictures or changes a
-// setting other than the tool's own switch: approving pictures stays a human step.
+// and the Shortcuts actions. Nothing here approves or trashes Visor pictures: approving pictures
+// stays a human step. The only settings agents change are Visor's interval and shuffle.
 
 extension MCP {
     static func perform(_ command: MCPCommand, jetpack: Jetpack, visor: Visor, comms: Comms) async throws -> any Encodable {
@@ -57,6 +57,12 @@ extension MCP {
             await withCheckedContinuation { done in visor.restore { done.resume() } }
             if let error = visor.error { throw MCPWire.Failure(error) }
             return visorStatus(visor)
+        case .setWallpaperInterval(let minutes):
+            visor.interval = TimeInterval(minutes) * 60
+            return visorStatus(visor)
+        case .setWallpaperShuffle(let shuffle):
+            visor.shuffle = shuffle
+            return visorStatus(visor)
         }
     }
 
@@ -76,6 +82,7 @@ extension MCP {
 
     private static func visorStatus(_ visor: Visor) -> MCPVisor {
         MCPVisor(on: visor.rotating, current: visor.current?.lastPathComponent,
-                 pendingApproval: visor.pending.count, error: visor.error)
+                 pendingApproval: visor.pending.count, error: visor.error,
+                 intervalMinutes: Int((visor.interval / 60).rounded()), shuffle: visor.shuffle)
     }
 }

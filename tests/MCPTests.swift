@@ -14,8 +14,8 @@ func test_mcp_request_encodes_flat_and_round_trips() {
 }
 
 func test_mcp_tools_map_to_commands() {
-    func command(_ tool: String, index: Int? = nil, direction: String? = nil) -> MCPCommand? {
-        try? MCPCommand(MCPRequest(tool: tool, index: index, direction: direction))
+    func command(_ tool: String, index: Int? = nil, direction: String? = nil, minutes: Int? = nil, shuffle: Bool? = nil) -> MCPCommand? {
+        try? MCPCommand(MCPRequest(tool: tool, index: index, direction: direction, minutes: minutes, shuffle: shuffle))
     }
     check(command("list_desktops") == .listDesktops, "list_desktops")
     check(command("switch_desktop", index: 3) == .switchDesktop(.index(3)), "switch by index")
@@ -29,7 +29,16 @@ func test_mcp_tools_map_to_commands() {
     check(command("visor_status") == .visorStatus, "visor_status")
     check(command("next_wallpaper") == .nextWallpaper, "next_wallpaper")
     check(command("restore_wallpaper") == .restoreWallpaper, "restore_wallpaper")
-    check(MCPTool.allCases.allSatisfy { $0 == .switchDesktop || command($0.rawValue) != nil }, "every tool maps to a command")
+    check(command("set_wallpaper_interval", minutes: 4) == .setWallpaperInterval(minutes: 4), "set_wallpaper_interval")
+    check(command("set_wallpaper_interval", minutes: 10080) == .setWallpaperInterval(minutes: 10080), "up to a week")
+    check(command("set_wallpaper_interval") == nil, "interval needs minutes")
+    check(command("set_wallpaper_interval", minutes: 0) == nil, "at least a minute")
+    check(command("set_wallpaper_interval", minutes: 10081) == nil, "at most a week")
+    check(command("set_wallpaper_shuffle", shuffle: true) == .setWallpaperShuffle(true), "shuffle on")
+    check(command("set_wallpaper_shuffle", shuffle: false) == .setWallpaperShuffle(false), "shuffle off")
+    check(command("set_wallpaper_shuffle") == nil, "shuffle needs a value")
+    let needArguments: Set<MCPTool> = [.switchDesktop, .setWallpaperInterval, .setWallpaperShuffle]
+    check(MCPTool.allCases.allSatisfy { needArguments.contains($0) || command($0.rawValue) != nil }, "every tool maps to a command")
 
     check(command("switch_desktop") == nil, "switch needs index or direction")
     check(command("switch_desktop", index: 0) == nil, "index starts at 1")

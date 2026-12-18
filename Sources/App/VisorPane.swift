@@ -4,6 +4,8 @@ import SwiftUI
 struct VisorPane: View {
     @Bindable var model: Visor
     @Environment(AppState.self) private var state
+    /// "Custom" picked while the interval is still a preset, so the minutes field shows.
+    @State private var customInterval = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -28,8 +30,17 @@ struct VisorPane: View {
                     Button("Change…", action: chooseFolder).controlSize(.small)
                 }
                 SettingsRow(title: "Change picture every") {
-                    Picker("", selection: $model.interval) {
+                    if showsCustom {
+                        TextField("", value: minutes, format: .number)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 56)
+                            .controlSize(.small)
+                        Text("minutes").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    }
+                    Picker("", selection: intervalChoice) {
                         ForEach(Visor.intervals, id: \.0) { Text($0.1).tag($0.0) }
+                        Divider()
+                        Text("Custom").tag(-1.0)
                     }
                     .labelsHidden()
                     .fixedSize()
@@ -328,4 +339,24 @@ func loadThumbnail(_ url: URL, size: CGFloat = 168) async -> NSImage? {
     let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: size, height: size),
                                                scale: 2, representationTypes: .thumbnail)
     return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+}
+
+extension VisorPane {
+    private var showsCustom: Bool { customInterval || !Visor.intervals.contains { $0.0 == model.interval } }
+
+    /// A preset's interval, or -1 for "Custom".
+    private var intervalChoice: Binding<TimeInterval> {
+        Binding(get: { showsCustom ? -1 : model.interval }) { choice in
+            customInterval = choice == -1
+            if choice != -1 { model.interval = choice }
+        }
+    }
+
+    /// The custom interval in whole minutes, kept between a minute and a week.
+    private var minutes: Binding<Int> {
+        Binding(get: { Int((model.interval / 60).rounded()) }) { minutes in
+            let range = Visor.intervalRange
+            model.interval = min(max(TimeInterval(minutes) * 60, range.lowerBound), range.upperBound)
+        }
+    }
 }

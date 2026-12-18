@@ -9,6 +9,8 @@ final class Visor {
         (5 * 60, "5 minutes"), (15 * 60, "15 minutes"), (30 * 60, "30 minutes"),
         (60 * 60, "1 hour"), (3 * 60 * 60, "3 hours"), (24 * 60 * 60, "1 day"),
     ]
+    /// What a custom interval (settings page or MCP) may be: a minute to a week.
+    static let intervalRange: ClosedRange<TimeInterval> = 60...(7 * 24 * 60 * 60)
 
     private let defaults = UserDefaults.standard
 

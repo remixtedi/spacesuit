@@ -22,7 +22,8 @@ Shows which desktop you're on and switches between them with no slide. Pick keyb
 
 ### Visor
 
-Shows the current wallpaper, picks the next one from a folder on a timer, and puts it on every Space and display.
+Shows the current wallpaper, picks the next one from a folder on a timer (a preset or any number of minutes),
+and puts it on every Space and display.
 It can also search safe-for-work pictures on [wallhaven.cc](https://wallhaven.cc) and save them to that folder.
 With **Only use approved pictures** on, files that land in the folder some other way (a browser download,
 a script) wait on the Visor page until you approve them or move them to the Trash.
@@ -71,9 +72,11 @@ For Claude Desktop, add this to `~/Library/Application Support/Claude/claude_des
 | `visor_status` | Says whether Visor rotates, which picture is showing and how many wait for approval. Read-only. |
 | `next_wallpaper` | Shows the next picture. |
 | `restore_wallpaper` | Puts back your wallpapers from before Visor and turns rotation off until you turn it on again. |
+| `set_wallpaper_interval` | Sets how often Visor changes the picture, from 1 minute to a week. |
+| `set_wallpaper_shuffle` | Turns Visor's shuffle on or off. |
 
-Agents can't approve or trash pictures and can't change any other setting. Approving a picture stays your
-call.
+Agents can't approve or trash pictures, and Visor's interval and shuffle are the only settings they can
+change. Approving a picture stays your call. A change made by an agent shows on the settings page at once.
 
 The AI app starts `spacesuit-mcp`, a small helper inside Spacesuit.app, and talks to it over stdin and
 stdout. The helper passes each call to the running Spacesuit through a socket in

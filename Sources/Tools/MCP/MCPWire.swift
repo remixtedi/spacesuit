@@ -16,6 +16,8 @@ enum MCPTool: String, CaseIterable, Sendable {
     case visorStatus = "visor_status"
     case nextWallpaper = "next_wallpaper"
     case restoreWallpaper = "restore_wallpaper"
+    case setWallpaperInterval = "set_wallpaper_interval"
+    case setWallpaperShuffle = "set_wallpaper_shuffle"
 
     var summary: String {
         switch self {
@@ -41,6 +43,11 @@ enum MCPTool: String, CaseIterable, Sendable {
             return "Puts back the wallpapers from before Visor's first change and turns Visor's rotation off. "
                 + "Rotation stays off until the user turns it on in Spacesuit; next_wallpaper shows one "
                 + "picture but doesn't restart it."
+        case .setWallpaperInterval:
+            return "Sets how often Visor changes the wallpaper, in minutes (1 to 10080, one week). "
+                + "The countdown starts again from now. The Visor page shows the new value at once."
+        case .setWallpaperShuffle:
+            return "Turns Visor's shuffle on (pictures in random order) or off (in order by name)."
         }
     }
 
@@ -48,20 +55,36 @@ enum MCPTool: String, CaseIterable, Sendable {
 
     /// JSON Schema of the arguments, as JSON text (the helper decodes it into the SDK's type).
     var inputSchema: String {
-        guard self == .switchDesktop else { return #"{"type": "object", "properties": {}}"# }
-        return #"""
-        {"type": "object", "properties": {
-            "index": {"type": "integer", "minimum": 1, "description": "1-based position in list_desktops' desktops list"},
-            "direction": {"type": "string", "enum": ["left", "right"], "description": "One desktop left or right"}}}
-        """#
+        switch self {
+        case .switchDesktop:
+            return #"""
+            {"type": "object", "properties": {
+                "index": {"type": "integer", "minimum": 1, "description": "1-based position in list_desktops' desktops list"},
+                "direction": {"type": "string", "enum": ["left", "right"], "description": "One desktop left or right"}}}
+            """#
+        case .setWallpaperInterval:
+            return #"""
+            {"type": "object", "required": ["minutes"], "properties": {
+                "minutes": {"type": "integer", "minimum": 1, "maximum": 10080, "description": "Minutes between pictures"}}}
+            """#
+        case .setWallpaperShuffle:
+            return #"""
+            {"type": "object", "required": ["shuffle"], "properties": {
+                "shuffle": {"type": "boolean", "description": "true for random order, false for order by name"}}}
+            """#
+        default:
+            return #"{"type": "object", "properties": {}}"#
+        }
     }
 }
 
-/// One tool call, from the helper to the app. Arguments are flat: only switch_desktop has any.
+/// One tool call, from the helper to the app. Arguments are flat, each named as in its tool's schema.
 struct MCPRequest: Codable, Equatable, Sendable {
     var tool: String
     var index: Int?
     var direction: String?
+    var minutes: Int?
+    var shuffle: Bool?
 }
 
 // The results the app sends back, one shape per tool.
@@ -103,6 +126,10 @@ struct MCPVisor: Codable, Equatable, Sendable {
     var pendingApproval: Int
     /// Visor's last error, if the last change failed.
     var error: String?
+    /// Minutes between pictures.
+    var intervalMinutes: Int
+    /// Random order instead of by name.
+    var shuffle: Bool
 }
 
 enum MCPWire {
