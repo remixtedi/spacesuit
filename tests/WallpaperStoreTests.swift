@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 
 func imageURL(in store: [String: Any], _ key: String) -> String? {
     guard let desktop = (store[key] as? [String: Any])?["Desktop"] as? [String: Any],
@@ -81,8 +83,17 @@ func test_images_filters_extensions() {
     check(names == ["a.png", "b.JPG", "c.heic", "d.jpeg"], "skips renamed files, symlinks and folders, got \(names)")
 }
 
-/// The first bytes of a JPEG; looksLikeImage() reads no further.
-let jpegBytes = Data([0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1])
+/// A real 1×1 JPEG: Visor.canAdd decodes the header with ImageIO, not just the first bytes.
+/// Bytes appended after it (to make files differ) don't stop it decoding.
+let jpegBytes: Data = {
+    let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    let data = NSMutableData()
+    let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+    CGImageDestinationFinalize(destination)
+    return data as Data
+}()
 
 func test_looks_like_image_reads_file_header() {
     let dir = emptyFolder()

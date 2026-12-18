@@ -233,6 +233,22 @@ final class Comms {
         if !isEnabled { isEnabled = true }
     }
 
+    /// Turns Comms on for the Shortcuts action and AI agents, and returns where it landed: switching
+    /// takes about a second, and "Switching…" would tell the caller nothing.
+    func engageHighStereo() async throws -> String {
+        isEnabled = true
+        for _ in 0..<50 where state == .enabling || state.isTransitioning {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return Self.engageResult(state)
+    }
+
+    /// What "turn Comms on" reports. With no supported AirPods, Comms stays on and engages once they
+    /// connect, so say it's waiting rather than a bare "No AirPods" that reads like a failure.
+    nonisolated static func engageResult(_ state: CommsState) -> String {
+        state == .noSupportedDevice ? "On, waiting for supported AirPods to connect" : state.badgeText
+    }
+
     var prewarmMic: Bool {
         didSet {
             defaults.set(prewarmMic, forKey: Keys.prewarmMic)
@@ -350,13 +366,14 @@ final class Comms {
         activePreset?.title ?? "Custom"
     }
 
-    func applyPreset(_ preset: CommsPreset) {
+    /// `instantMic: false` (agents): set with the rest, so the mic is never opened, even for a moment.
+    func applyPreset(_ preset: CommsPreset, instantMic: Bool = true) {
         isIdlePaused = false
         idlePauseReason = "Idle"
         pendingMicIdleRelease = false
         pauseOnSleep = true
         pauseOnScreenLock = false
-        prewarmMic = true
+        prewarmMic = instantMic
 
         switch preset {
         case .balanced:
@@ -425,6 +442,8 @@ final class Comms {
     private let micAuthorization: () -> AVAuthorizationStatus
     private let requestMicAccess: (@escaping @Sendable (Bool) -> Void) -> Void
     private let requestNotificationAccess: (@escaping @Sendable (Bool) -> Void) -> Void
+    /// Whether macOS already allows Spacesuit's notifications, asked without prompting.
+    let notificationsAllowed: @Sendable () async -> Bool
     private let postNotification: (_ title: String, _ body: String) -> Void
     private let volumeController: StereoHFPVolumeController
     private let engine: HighStereoTransitionEngine
@@ -499,6 +518,9 @@ final class Comms {
         requestNotificationAccess: @escaping (@escaping @Sendable (Bool) -> Void) -> Void = { done in
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in done(granted) }
         },
+        notificationsAllowed: @escaping @Sendable () async -> Bool = {
+            [.authorized, .provisional].contains(await UNUserNotificationCenter.current().notificationSettings().authorizationStatus)
+        },
         postNotification: @escaping (_ title: String, _ body: String) -> Void = { title, body in
             let content = UNMutableNotificationContent()
             content.title = title
@@ -524,6 +546,7 @@ final class Comms {
         self.micAuthorization = micAuthorization
         self.requestMicAccess = requestMicAccess
         self.requestNotificationAccess = requestNotificationAccess
+        self.notificationsAllowed = notificationsAllowed
         self.postNotification = postNotification
         self.micAuthStatus = micAuthorization()
         self.hidLister = hidLister
@@ -603,6 +626,7 @@ final class Comms {
         self.micAuthorization = { .authorized }
         self.requestMicAccess = { $0(true) }
         self.requestNotificationAccess = { $0(true) }
+        self.notificationsAllowed = { true }
         self.postNotification = { _, _ in }
         self.micAuthStatus = .authorized
         self.hidLister = IORegistryBluetoothHIDLister()

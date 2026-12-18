@@ -115,7 +115,7 @@ func test_approved_only_holds_back_new_pictures() {
     try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     _ = picture("old.jpg", in: folder)
     visor.folder = folder
-    visor.approvedOnly = true
+    visor.setApprovedOnly(true)
     drain()
     check(visor.pending.isEmpty, "turning approval on approves what's already there")
     let new = picture("new.jpg", in: folder)

@@ -22,7 +22,8 @@ Shows which desktop you're on and switches between them with no slide. Pick keyb
 
 ### Visor
 
-Shows the current wallpaper, picks the next one from a folder on a timer, and puts it on every Space and display.
+Shows the current wallpaper, picks the next one from a folder on a timer (a preset or any number of minutes),
+and puts it on every Space and display.
 It can also search safe-for-work pictures on [wallhaven.cc](https://wallhaven.cc) and save them to that folder.
 With **Only use approved pictures** on, files that land in the folder some other way (a browser download,
 a script) wait on the Visor page until you approve them or move them to the Trash.
@@ -34,6 +35,71 @@ the AirPods to High Stereo instead, so music and calls both sound right. **Insta
 in the background so dictation starts without the usual delay. Pick a preset (Balanced, Always Ready,
 Battery Saver) or set each option yourself. A setup guide opens the first time you turn Comms on, and
 **Setup guide** on the Comms page shows it again.
+
+## Use with AI agents (MCP)
+
+AI apps that speak the [Model Context Protocol](https://modelcontextprotocol.io), such as Claude Code, can
+use Spacesuit's tools. This is off until you turn on **Allow AI agents (MCP)** in Settings › General. Then add
+Spacesuit to the AI app from **Connect an AI app** on the same page:
+
+- **Claude Code** and **Codex**: each row shows the exact command. **Add** runs it, **Remove** takes it out
+  again, and the row says whether Spacesuit is added. **Copy** puts the command on the clipboard instead.
+- **Claude Desktop**: **Copy JSON** and paste it into Claude's config file (**Open config file** opens it),
+  then restart Claude. Other MCP apps take the same JSON. Spacesuit never edits that file.
+
+Nothing changes in another app's settings until you click Add or Remove. To do it by hand (change the path if
+Spacesuit isn't in /Applications):
+
+```sh
+# Claude Code. --scope user makes it work in every project, not just the current folder.
+claude mcp add --scope user spacesuit -- /Applications/Spacesuit.app/Contents/MacOS/spacesuit-mcp
+# Codex (saved in ~/.codex/config.toml)
+codex mcp add spacesuit -- /Applications/Spacesuit.app/Contents/MacOS/spacesuit-mcp
+```
+
+For Claude Desktop, add this to `~/Library/Application Support/Claude/claude_desktop_config.json`:
+
+```json
+{ "mcpServers": { "spacesuit": { "command": "/Applications/Spacesuit.app/Contents/MacOS/spacesuit-mcp" } } }
+```
+
+| Tool | What it does |
+| --- | --- |
+| `list_desktops` | Lists the desktops on each display and which one is showing. Read-only. |
+| `switch_desktop` | Switches to a desktop by its number, or one step left or right. Needs Jetpack on. |
+| `jetpack_settings` | Reads or changes Jetpack's settings: on/off, keyboard, swipe, speed, follow apps, empty desktops, macOS shortcuts. |
+| `comms_status` | Says what Comms is doing with the AirPods. Read-only. |
+| `engage_high_stereo`, `release_high_stereo` | Turn Comms on or off, like the Shortcuts actions. With no AirPods connected, Comms stays on and waits for them. |
+| `comms_settings` | Reads or changes Comms' settings: preset, Instant Mic, idle pause, sleep and lock, notifications, auto-on, headset. |
+| `visor_status` | Says whether Visor rotates, which picture is showing and which pictures wait for approval. Read-only. |
+| `next_wallpaper` | Shows the next picture. |
+| `restore_wallpaper` | Puts back your wallpapers from before Visor and turns rotation off until you turn it on again. |
+| `visor_settings` | Reads or changes Visor's settings: rotation, folder, interval (1 minute to a week), shuffle, approved-only, Wallhaven off. |
+| `approve_pictures`, `trash_pictures` | Approve pictures waiting for approval, or move them to the Trash. |
+| `add_pictures` | Copies picture files into the wallpapers folder. With approved-only on, they wait for approval. |
+
+Agents can change every setting on the Jetpack, Comms and Visor pages, and the page shows each change at once.
+They can't change Settings › General, and they can't turn Wallhaven downloads on: that needs you to accept
+wallhaven.cc's terms in Spacesuit.
+
+- **Approving pictures:** an agent approves pictures only by name, one call per choice. Pointing Visor at a
+  folder, turning **Only use approved pictures** on or adding pictures approves nothing when an agent does it
+  (it does when you do it on the Visor page). With that switch on, an agent can still approve what it names.
+- **No permission prompts:** agents can't do anything that would make macOS ask you for a permission. Visor's
+  folder can't be in Desktop, Documents, Downloads, iCloud Drive, `~/Library` or an external volume, and
+  pictures can't be added from there. Instant Mic, AirPods notifications and Jetpack can't be turned on until
+  you've allowed the microphone, notifications or Accessibility.
+- **Added pictures** must be real JPEG, PNG or HEIC files of at most 200 MB; the reply lists what was skipped.
+- **Trash:** an agent can trash only pictures it added with `add_pictures` since Spacesuit started. Every
+  other picture only you can trash, on the Visor page.
+
+The AI app starts `spacesuit-mcp`, a small helper inside Spacesuit.app, and talks to it over stdin and
+stdout. The helper passes each call to the running Spacesuit through a socket in
+`~/Library/Application Support/Spacesuit/MCP/` that only your user account can open, so the work and the
+permissions stay with Spacesuit. Nothing listens on the network. While Spacesuit isn't running or the switch
+is off there is no socket, and every tool answers with an error that says so. The helper is built with the
+[MCP Swift SDK](https://github.com/modelcontextprotocol/swift-sdk) (licences in [NOTICE](NOTICE)); the app
+itself has no dependencies.
 
 ## Requirements
 
@@ -48,6 +114,7 @@ scripts/build.sh --test      # unit tests
 scripts/build.sh --install   # build, copy to /Applications and open it
 ```
 
+The first build downloads the MCP Swift SDK for the helper in `mcp/`; later builds work offline.
 `--install` quits a running Spacesuit first, replaces `/Applications/Spacesuit.app` and opens the new one.
 Set `INSTALL_DIR` to install somewhere else, for example `INSTALL_DIR=~/Applications`. To try a build
 without installing it, run `open build/Spacesuit.app`.
@@ -108,6 +175,7 @@ xcrun stapler staple build/Spacesuit.app
 ```
 Sources/App/        SwiftUI: menu bar, settings window, panes, theme
 Sources/Tools/      tool logic, no UI (compiled into the tests too)
+mcp/                spacesuit-mcp, the MCP helper (SwiftPM; shares Sources/Tools/MCP/MCPWire.swift)
 tests/              plain-assert tests, run by scripts/build.sh --test
 ```
 

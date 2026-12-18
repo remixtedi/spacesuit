@@ -13,12 +13,7 @@ struct EngageHighStereoIntent: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
         guard let comms else { return .result(value: "Spacesuit isn't ready") }
-        comms.isEnabled = true
-        // Switching takes about a second; report where it landed rather than "Switching…".
-        for _ in 0..<50 where comms.state == .enabling || comms.state.isTransitioning {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        return .result(value: comms.state.badgeText)
+        return .result(value: try await comms.engageHighStereo())
     }
 }
 

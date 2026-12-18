@@ -29,7 +29,7 @@ struct CommsPane: View {
             Group {
                 SettingsGroup(title: "Mode") {
                     SettingsRow(title: "Preset", caption: model.activePreset?.summary ?? "Your own mix of the settings below.") {
-                        Picker("", selection: Binding(get: { model.activePreset }, set: { $0.map(model.applyPreset) })) {
+                        Picker("", selection: Binding(get: { model.activePreset }, set: { $0.map { model.applyPreset($0) } })) {
                             ForEach(CommsPreset.allCases) { Text($0.title).tag(Optional($0)) }
                             if model.activePreset == nil { Text("Custom").tag(CommsPreset?.none) }
                         }

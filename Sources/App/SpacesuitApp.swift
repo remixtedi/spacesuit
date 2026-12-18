@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         state.jetpack.start()
         state.visor.start()
+        state.mcp.start()
         Usage.start()
         // `kill`, `killall` and a closing Terminal skip applicationWillTerminate, which would
         // leave Ctrl+arrow off (see Jetpack.stop). Turn them into a normal quit.
@@ -75,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationWillTerminate(_ notification: Notification) {
         state.jetpack.stop()
         state.comms.shutdownForTermination() // AirPods back to normal audio
+        state.mcp.stop()
         #if !SNAPSHOT
         try? FileManager.default.removeItem(at: Wallhaven.cache)
         #endif
@@ -117,6 +119,10 @@ final class AppState {
     #else
     let comms = Comms()
     #endif
+    /// Tool calls from AI agents run the same actions as the menu and settings.
+    @ObservationIgnored private(set) lazy var mcp = MCP { [unowned self] command in
+        try await MCP.perform(command, jetpack: jetpack, visor: visor, comms: comms)
+    }
     var pane: Pane = .jetpack
     /// The setting a search result points at; the pane scrolls to it and tints it briefly.
     var highlight: String?

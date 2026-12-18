@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import Observation
 
 // Visor inside Spacesuit: rotates one wallpaper across every Space and display.
@@ -9,6 +10,8 @@ final class Visor {
         (5 * 60, "5 minutes"), (15 * 60, "15 minutes"), (30 * 60, "30 minutes"),
         (60 * 60, "1 hour"), (3 * 60 * 60, "3 hours"), (24 * 60 * 60, "1 day"),
     ]
+    /// What a custom interval (settings page or MCP) may be: a minute to a week.
+    static let intervalRange: ClosedRange<TimeInterval> = 60...(7 * 24 * 60 * 60)
 
     private let defaults = UserDefaults.standard
 
@@ -24,21 +27,28 @@ final class Visor {
     var shuffle: Bool {
         didSet { defaults.set(shuffle, forKey: "visor.shuffle") }
     }
+    /// Setting it approves nothing: an agent pointing Visor at a folder mustn't approve what's
+    /// in it. The settings page uses `choose(folder:)`, which does.
     var folder: URL {
-        didSet {
-            defaults.set(folder.path, forKey: "visor.folder")
-            // Choosing a folder in Spacesuit approves what's in it, like turning approval on.
-            if approvedOnly { approveAll() }
-        }
+        didSet { defaults.set(folder.path, forKey: "visor.folder"); refreshPending() }
     }
     /// Only pictures approved in Spacesuit rotate; files that appear in the folder some other
     /// way wait in `pending` until the user approves or trashes them.
+    /// Setting it approves nothing either; the settings page uses `setApprovedOnly(_:)`.
     var approvedOnly: Bool {
-        didSet {
-            defaults.set(approvedOnly, forKey: "visor.approvedOnly")
-            // Turning it on approves what's there now, so a working rotation doesn't stop.
-            if approvedOnly { approveAll() } else { refreshPending() }
-        }
+        didSet { defaults.set(approvedOnly, forKey: "visor.approvedOnly"); refreshPending() }
+    }
+
+    /// The settings page's folder choice: what the user picked is approved, as picking it says so.
+    func choose(folder: URL) {
+        self.folder = folder
+        if approvedOnly { approveAll() }
+    }
+
+    /// The settings page's switch: turning it on approves what's there now, so a working rotation doesn't stop.
+    func setApprovedOnly(_ on: Bool) {
+        approvedOnly = on
+        if on { approveAll() }
     }
     /// Pictures in the folder waiting for approval (empty while approval is off).
     private(set) var pending: [URL] = []
@@ -102,8 +112,9 @@ final class Visor {
     /// (network, iCloud) must not stall the app, whose swipe event tap runs on it.
     static let work = DispatchQueue(label: "Visor")
 
-    func next() {
-        guard !changing else { return }
+    /// `done` runs on the main thread once the picture changed or the change failed.
+    func next(then done: (() -> Void)? = nil) {
+        guard !changing else { done?(); return }
         changing = true
         let folder = folder, shuffle = shuffle, current = current
         let approvedOnly = approvedOnly, approvals = approvals
@@ -129,12 +140,13 @@ final class Visor {
                 error = failure
                 // Also after a failure: an empty folder must not stop rotation for good.
                 if rotating { schedule() }
+                done?()
             }
         }
     }
 
     /// Puts back the wallpaper setup from before Visor's first change, and turns Visor off.
-    func restore() {
+    func restore(then done: (() -> Void)? = nil) {
         rotating = false
         Self.work.async {
             let failure: String?
@@ -143,38 +155,56 @@ final class Visor {
             DispatchQueue.main.async { [weak self] in
                 self?.error = failure
                 self?.current = WallpaperStore.currentImage()
+                done?()
             }
         }
     }
 
-    func approve(_ pictures: [URL]) {
-        onWork("Couldn't approve the pictures") { _, approvals in try approvals.approve(pictures) }
+    /// `done` gets the failure, if any (as `error` also shows it), on the main thread.
+    func approve(_ pictures: [URL], then done: ((String?) -> Void)? = nil) {
+        onWork("Couldn't approve the pictures", then: done) { _, approvals in try approvals.approve(pictures) }
     }
 
     /// Lists the pictures waiting for approval again (the folder may have changed in Finder).
-    func refreshPending() {
-        onWork("") { _, _ in }
+    func refreshPending(then done: (() -> Void)? = nil) {
+        onWork("", then: done.map { done in { _ in done() } }) { _, _ in }
     }
 
-    func trash(_ picture: URL) {
-        onWork("Couldn't move the picture to the Trash") { _, _ in
-            try FileManager.default.trashItem(at: picture, resultingItemURL: nil)
+    func trash(_ pictures: [URL], then done: ((String?) -> Void)? = nil) {
+        onWork("Couldn't move the picture to the Trash", then: done) { _, _ in
+            for picture in pictures {
+                // Tests: never put their files in the user's real Trash.
+                if isTestBuild { try FileManager.default.removeItem(at: picture); continue }
+                try FileManager.default.trashItem(at: picture, resultingItemURL: nil)
+            }
         }
     }
 
-    /// Copies `pictures` into the folder and approves them. Files that aren't JPEG, PNG or
-    /// HEIC are skipped; pictures already in the folder are approved where they are.
-    func add(_ pictures: [URL]) {
-        onWork("Couldn't add the pictures") { folder, approvals in
-            try approvals.approve(try Self.copy(pictures, into: folder))
+    /// Copies `pictures` into the folder and, if `approving`, approves them. Files `canAdd`
+    /// refuses are skipped; pictures already in the folder stay where they are.
+    func add(_ pictures: [URL], approving: Bool = true, then done: ((String?) -> Void)? = nil) {
+        onWork("Couldn't add the pictures", then: done) { folder, approvals in
+            let copied = try Self.copy(pictures, into: folder)
+            if approving { try approvals.approve(copied) }
         }
+    }
+
+    static let maxPictureBytes = 200 * 1024 * 1024
+
+    /// A real JPEG, PNG or HEIC file (not a link) of at most `maxPictureBytes` that ImageIO can read.
+    static func canAdd(_ picture: URL) -> Bool {
+        guard WallpaperStore.imageExtensions.contains(picture.pathExtension.lowercased()),
+              let size = (try? picture.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= maxPictureBytes,
+              WallpaperStore.looksLikeImage(picture),
+              let source = CGImageSourceCreateWithURL(picture as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return false }
+        return (properties[kCGImagePropertyPixelWidth] as? Int ?? 0) > 0
     }
 
     static func copy(_ pictures: [URL], into folder: URL) throws -> [URL] {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return try pictures.filter {
-            WallpaperStore.imageExtensions.contains($0.pathExtension.lowercased()) && WallpaperStore.looksLikeImage($0)
-        }.map { picture in
+        return try pictures.filter(canAdd).map { picture in
             if picture.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL { return picture }
             // Never overwrite: "dusk.jpg" becomes "dusk 2.jpg" if the name is taken.
             let base = picture.deletingPathExtension().lastPathComponent, ext = picture.pathExtension
@@ -196,7 +226,8 @@ final class Visor {
     }
 
     /// Runs `change` on `work` (approvals live there), then lists the pictures still waiting.
-    private func onWork(_ failureMessage: String, _ change: @escaping (URL, Approvals) throws -> Void) {
+    private func onWork(_ failureMessage: String, then done: ((String?) -> Void)? = nil,
+                        _ change: @escaping (URL, Approvals) throws -> Void) {
         let folder = folder, approvedOnly = approvedOnly, approvals = approvals
         Self.work.async {
             var failure: String?
@@ -205,6 +236,7 @@ final class Visor {
             DispatchQueue.main.async { [weak self] in
                 self?.pending = pending
                 if let failure { self?.error = failure }
+                done?(failure)
             }
         }
     }

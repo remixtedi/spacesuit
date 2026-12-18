@@ -59,7 +59,8 @@ final class CommsPresetsAndIdleFixture {
         micAuthorization: @escaping () -> AVAuthorizationStatus = { .authorized },
         requestMicAccess: @escaping (@escaping @Sendable (Bool) -> Void) -> Void = { _ in
             fatalError("tests must not ask the real system for mic access")
-        }
+        },
+        notificationsAllowed: @escaping @Sendable () async -> Bool = { false }
     ) -> Comms {
         let controller = Comms(
             hardware: hardware,
@@ -69,6 +70,7 @@ final class CommsPresetsAndIdleFixture {
             volumeConfig: CommsPresetsAndIdleFixture.fastVolumeConfig,
             micAuthorization: micAuthorization,
             requestMicAccess: requestMicAccess,
+            notificationsAllowed: notificationsAllowed,
             integratesWithSystem: false,
             hidLister: FakeHIDLister.hid()
         )

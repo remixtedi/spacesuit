@@ -4,6 +4,8 @@ import SwiftUI
 struct VisorPane: View {
     @Bindable var model: Visor
     @Environment(AppState.self) private var state
+    /// "Custom" picked while the interval is still a preset, so the minutes field shows.
+    @State private var customInterval = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -28,8 +30,17 @@ struct VisorPane: View {
                     Button("Change…", action: chooseFolder).controlSize(.small)
                 }
                 SettingsRow(title: "Change picture every") {
-                    Picker("", selection: $model.interval) {
+                    if showsCustom {
+                        TextField("", value: minutes, format: .number)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 56)
+                            .controlSize(.small)
+                        Text("minutes").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    }
+                    Picker("", selection: intervalChoice) {
                         ForEach(Visor.intervals, id: \.0) { Text($0.1).tag($0.0) }
+                        Divider()
+                        Text("Custom").tag(-1.0)
                     }
                     .labelsHidden()
                     .fixedSize()
@@ -40,7 +51,7 @@ struct VisorPane: View {
                 }
                 SettingsRow(title: "Only use approved pictures",
                             caption: "Files that appear in the folder some other way wait for your approval.") {
-                    Switch(isOn: $model.approvedOnly)
+                    Switch(isOn: Binding(get: { model.approvedOnly }, set: model.setApprovedOnly))
                 }
                 SettingsRow(title: "Add pictures", caption: "Copies pictures into your wallpapers folder and approves them.") {
                     Button("Add…", action: addPictures).controlSize(.small)
@@ -48,7 +59,7 @@ struct VisorPane: View {
                 if FileManager.default.fileExists(atPath: WallpaperStore.backup.path) {
                     SettingsRow(title: "Previous wallpaper",
                                 caption: "Puts back the pictures you had before Visor, per display and Space, and turns Visor off.") {
-                        Button("Restore", action: model.restore).controlSize(.small)
+                        Button("Restore") { model.restore() }.controlSize(.small)
                     }
                 }
             }
@@ -81,7 +92,7 @@ struct VisorPane: View {
         panel.canCreateDirectories = true
         panel.directoryURL = model.folder
         panel.prompt = "Use Folder"
-        if panel.runModal() == .OK, let url = panel.url { model.folder = url }
+        if panel.runModal() == .OK, let url = panel.url { model.choose(folder: url) }
     }
 }
 
@@ -111,7 +122,7 @@ private struct NowShowing: View {
                 }
             }
             Spacer(minLength: 8)
-            Button(action: model.next) {
+            Button(action: { model.next() }) {
                 HStack(spacing: 8) {
                     Text("Next Wallpaper")
                     Text("⌘N").foregroundStyle(Theme.textTertiary)
@@ -177,7 +188,7 @@ private struct PendingRow: View {
             Text(picture.lastPathComponent).font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
                 .lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 12)
-            Button("Move to Trash") { model.trash(picture) }.controlSize(.small)
+            Button("Move to Trash") { model.trash([picture]) }.controlSize(.small)
             Button("Approve") { model.approve([picture]) }.controlSize(.small)
         }
         .padding(.vertical, 8)
@@ -328,4 +339,24 @@ func loadThumbnail(_ url: URL, size: CGFloat = 168) async -> NSImage? {
     let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: size, height: size),
                                                scale: 2, representationTypes: .thumbnail)
     return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+}
+
+extension VisorPane {
+    private var showsCustom: Bool { customInterval || !Visor.intervals.contains { $0.0 == model.interval } }
+
+    /// A preset's interval, or -1 for "Custom".
+    private var intervalChoice: Binding<TimeInterval> {
+        Binding(get: { showsCustom ? -1 : model.interval }) { choice in
+            customInterval = choice == -1
+            if choice != -1 { model.interval = choice }
+        }
+    }
+
+    /// The custom interval in whole minutes, kept between a minute and a week.
+    private var minutes: Binding<Int> {
+        Binding(get: { Int((model.interval / 60).rounded()) }) { minutes in
+            let range = Visor.intervalRange
+            model.interval = min(max(TimeInterval(minutes) * 60, range.lowerBound), range.upperBound)
+        }
+    }
 }
