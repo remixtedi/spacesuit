@@ -62,8 +62,9 @@ scripts/            build.sh, make-icon.sh
   if a test changes the real Ctrl+arrow shortcuts or sends a usage signal.
 - **MCP helper:** `--test` builds `mcp/` and talks to the helper over stdio, checking its tool list and
   that every tool says so when Spacesuit isn't running. A new tool goes in `MCPTool` (MCPWire.swift) and
-  `MCPCommand` (MCP.swift). Never expose approving or trashing Visor pictures to agents. Visor's interval and
-  shuffle are the only settings agents may change; ask in an issue before adding another.
+  `MCPCommand` (MCP.swift). Agents may change whatever the Jetpack, Comms and Visor pages can, on the live
+  model (never only in UserDefaults, or the page goes stale), and nothing in Settings › General. A new setting
+  on those pages gets a field in its `*_settings` tool and a check in `tests/MCPSettingsTests.swift`.
 - **Settings keys** start with the tool's name (`jetpack.`, `visor.`, `comms.`, `usage.`, `mcp.`).
 - **App icon:** after changing `Sources/App/Helmet.swift`, run `scripts/make-icon.sh` and commit `Resources/`.
 

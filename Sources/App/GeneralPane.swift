@@ -92,8 +92,8 @@ struct GeneralPane: View {
         }
     }
 
-    private static let mcpCaption = "Lets AI apps such as Claude Code switch desktops, check Comms and change the "
-        + "wallpaper and how often it changes. They can't approve pictures or change other settings. Stays on this Mac: no network."
+    private static let mcpCaption = "Lets AI apps such as Claude Code switch desktops, control Comms and Visor, and "
+        + "change the Jetpack, Comms and Visor settings. Not these General settings. Stays on this Mac: no network."
 
     private var loginCaption: String {
         if let loginError { return "Couldn't change it: \(loginError)" }

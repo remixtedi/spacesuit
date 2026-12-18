@@ -152,25 +152,26 @@ final class Visor {
         }
     }
 
-    func approve(_ pictures: [URL]) {
-        onWork("Couldn't approve the pictures") { _, approvals in try approvals.approve(pictures) }
+    /// `done` gets the failure, if any (as `error` also shows it), on the main thread.
+    func approve(_ pictures: [URL], then done: ((String?) -> Void)? = nil) {
+        onWork("Couldn't approve the pictures", then: done) { _, approvals in try approvals.approve(pictures) }
     }
 
     /// Lists the pictures waiting for approval again (the folder may have changed in Finder).
     func refreshPending(then done: (() -> Void)? = nil) {
-        onWork("", then: done) { _, _ in }
+        onWork("", then: done.map { done in { _ in done() } }) { _, _ in }
     }
 
-    func trash(_ picture: URL) {
-        onWork("Couldn't move the picture to the Trash") { _, _ in
-            try FileManager.default.trashItem(at: picture, resultingItemURL: nil)
+    func trash(_ pictures: [URL], then done: ((String?) -> Void)? = nil) {
+        onWork("Couldn't move the picture to the Trash", then: done) { _, _ in
+            for picture in pictures { try FileManager.default.trashItem(at: picture, resultingItemURL: nil) }
         }
     }
 
     /// Copies `pictures` into the folder and approves them. Files that aren't JPEG, PNG or
     /// HEIC are skipped; pictures already in the folder are approved where they are.
-    func add(_ pictures: [URL]) {
-        onWork("Couldn't add the pictures") { folder, approvals in
+    func add(_ pictures: [URL], then done: ((String?) -> Void)? = nil) {
+        onWork("Couldn't add the pictures", then: done) { folder, approvals in
             try approvals.approve(try Self.copy(pictures, into: folder))
         }
     }
@@ -201,7 +202,7 @@ final class Visor {
     }
 
     /// Runs `change` on `work` (approvals live there), then lists the pictures still waiting.
-    private func onWork(_ failureMessage: String, then done: (() -> Void)? = nil,
+    private func onWork(_ failureMessage: String, then done: ((String?) -> Void)? = nil,
                         _ change: @escaping (URL, Approvals) throws -> Void) {
         let folder = folder, approvedOnly = approvedOnly, approvals = approvals
         Self.work.async {
@@ -211,7 +212,7 @@ final class Visor {
             DispatchQueue.main.async { [weak self] in
                 self?.pending = pending
                 if let failure { self?.error = failure }
-                done?()
+                done?(failure)
             }
         }
     }

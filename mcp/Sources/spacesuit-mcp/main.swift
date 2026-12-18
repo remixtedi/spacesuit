@@ -14,7 +14,13 @@ struct Reply: Decodable {
     let error: String?
 }
 
-func call(_ request: MCPRequest) async -> CallTool.Result {
+/// {"tool": ..., "arguments": {...}}: the app checks the arguments against the tool's schema.
+struct Request: Encodable {
+    let tool: String
+    let arguments: [String: Value]
+}
+
+func call(_ request: Request) async -> CallTool.Result {
     // The socket calls block; keep them off Swift's shared threads.
     let reply: Result<Data, Error> = await withCheckedContinuation { done in
         DispatchQueue.global().async {
@@ -43,11 +49,10 @@ for tool in MCPTool.allCases {
     let schema = try JSONDecoder().decode(Value.self, from: Data(tool.inputSchema.utf8))
     await server.addTool(Tool(
         name: tool.rawValue, description: tool.summary, inputSchema: schema,
-        annotations: tool.readOnly ? [.readOnly, .closedWorld] : [.nonDestructive, .closedWorld])
+        annotations: tool.readOnly ? [.readOnly, .closedWorld]
+            : tool == .trashPictures ? [.destructive, .closedWorld] : [.nonDestructive, .closedWorld])
     ) { arguments, _ in
-        await call(MCPRequest(tool: tool.rawValue, index: arguments["index"]?.intValue,
-                              direction: arguments["direction"]?.stringValue,
-                              minutes: arguments["minutes"]?.intValue, shuffle: arguments["shuffle"]?.boolValue))
+        await call(Request(tool: tool.rawValue, arguments: arguments))
     }
 }
 

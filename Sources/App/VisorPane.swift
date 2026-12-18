@@ -188,7 +188,7 @@ private struct PendingRow: View {
             Text(picture.lastPathComponent).font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
                 .lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 12)
-            Button("Move to Trash") { model.trash(picture) }.controlSize(.small)
+            Button("Move to Trash") { model.trash([picture]) }.controlSize(.small)
             Button("Approve") { model.approve([picture]) }.controlSize(.small)
         }
         .padding(.vertical, 8)

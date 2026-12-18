@@ -5,40 +5,95 @@ import Observation
 // passes each tool call to this socket. The app does the work, so the permissions stay
 // Spacesuit's and the helper needs none. Off by default; no socket exists while it is off.
 
-/// A tool call, checked. Pure, so the tests cover the mapping without the app.
+/// A tool call, checked: argument names against the tool's schema, values against what the
+/// settings pages allow. Pure, so the tests cover the mapping without the app.
 enum MCPCommand: Equatable {
     enum Target: Equatable { case index(Int), left, right }
 
-    case listDesktops, switchDesktop(Target)
-    case commsStatus, engageHighStereo, releaseHighStereo
-    case visorStatus, nextWallpaper, restoreWallpaper
-    case setWallpaperInterval(minutes: Int), setWallpaperShuffle(Bool)
+    case listDesktops, switchDesktop(Target), jetpackSettings(MCPJetpackSettings)
+    case commsStatus, engageHighStereo, releaseHighStereo, commsSettings(MCPCommsSettings)
+    case visorStatus, nextWallpaper, restoreWallpaper, visorSettings(MCPVisorSettings)
+    /// nil: every picture waiting for approval.
+    case approvePictures([String]?), trashPictures([String]), addPictures([String])
 
-    init(_ request: MCPRequest) throws {
-        guard let tool = MCPTool(rawValue: request.tool) else { throw MCPWire.Failure("Unknown tool: \(request.tool)") }
+    /// In JetpackSpeed's order, so a speed's rawValue is its index.
+    static let speeds = JetpackSpeed.allCases.map { $0.label.lowercased() }
+    /// The Comms page's "Pause when idle" choices.
+    static let idleChoices = ["never"] + IdleTimeoutOption.allCases.filter { $0 != .never }.map(\.label) + ["15 min after mic"]
+
+    /// One request line from the helper.
+    init(_ line: Data) throws {
+        guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+              let name = object["tool"] as? String
+        else { throw MCPWire.Failure("Spacesuit couldn't read the request.") }
+        guard let tool = MCPTool(rawValue: name) else { throw MCPWire.Failure("Unknown tool: \(name)") }
+        let arguments = object["arguments"] as? [String: Any] ?? [:]
+        let unknown = Set(arguments.keys).subtracting(tool.argumentNames)
+        guard unknown.isEmpty else {
+            let takes = tool.argumentNames.isEmpty ? "no arguments" : tool.argumentNames.sorted().joined(separator: ", ")
+            throw MCPWire.Failure("\(name) has no argument \(unknown.sorted().joined(separator: ", ")). It takes \(takes).")
+        }
+        func decode<T: Decodable>(_: T.Type) throws -> T {
+            do {
+                return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: arguments))
+            } catch DecodingError.typeMismatch(_, let context), DecodingError.valueNotFound(_, let context) {
+                let key = context.codingPath.map(\.stringValue).joined(separator: ".")
+                throw MCPWire.Failure("\(name): \(key) has the wrong type; see the tool's input schema.")
+            } catch {
+                throw MCPWire.Failure("Spacesuit couldn't read the arguments for \(name).")
+            }
+        }
+        func oneOf(_ value: String?, _ allowed: [String], _ key: String) throws {
+            if let value, !allowed.contains(value) {
+                throw MCPWire.Failure("\(key) must be one of: \(allowed.joined(separator: ", ")).")
+            }
+        }
         switch tool {
         case .listDesktops: self = .listDesktops
         case .switchDesktop:
+            let request = try decode(MCPSwitchArguments.self)
             switch (request.index, request.direction) {
             case let (index?, nil) where index >= 1: self = .switchDesktop(.index(index))
             case (nil, "left"?): self = .switchDesktop(.left)
             case (nil, "right"?): self = .switchDesktop(.right)
             default: throw MCPWire.Failure("Give either index (1 for the first desktop) or direction (\"left\" or \"right\").")
             }
+        case .jetpackSettings:
+            let settings = try decode(MCPJetpackSettings.self)
+            try oneOf(settings.speed, Self.speeds, "speed")
+            self = .jetpackSettings(settings)
         case .commsStatus: self = .commsStatus
         case .engageHighStereo: self = .engageHighStereo
         case .releaseHighStereo: self = .releaseHighStereo
+        case .commsSettings:
+            let settings = try decode(MCPCommsSettings.self)
+            try oneOf(settings.preset, CommsPreset.allCases.map(\.rawValue), "preset")
+            try oneOf(settings.pauseWhenIdle, Self.idleChoices, "pauseWhenIdle")
+            self = .commsSettings(settings)
         case .visorStatus: self = .visorStatus
         case .nextWallpaper: self = .nextWallpaper
         case .restoreWallpaper: self = .restoreWallpaper
-        case .setWallpaperInterval:
-            guard let minutes = request.minutes, Visor.intervalRange.contains(TimeInterval(minutes) * 60) else {
-                throw MCPWire.Failure("Give minutes, a whole number from 1 to 10080 (one week).")
+        case .visorSettings:
+            let settings = try decode(MCPVisorSettings.self)
+            if let minutes = settings.intervalMinutes, !Visor.intervalRange.contains(TimeInterval(minutes) * 60) {
+                throw MCPWire.Failure("intervalMinutes must be a whole number from 1 to 10080 (one week).")
             }
-            self = .setWallpaperInterval(minutes: minutes)
-        case .setWallpaperShuffle:
-            guard let shuffle = request.shuffle else { throw MCPWire.Failure("Give shuffle: true or false.") }
-            self = .setWallpaperShuffle(shuffle)
+            if let folder = settings.folder, !folder.hasPrefix("/") && !folder.hasPrefix("~") {
+                throw MCPWire.Failure("folder must be an absolute path.")
+            }
+            self = .visorSettings(settings)
+        case .approvePictures:
+            self = .approvePictures(try decode(MCPPictureArguments.self).names)
+        case .trashPictures:
+            guard let names = try decode(MCPPictureArguments.self).names, !names.isEmpty else {
+                throw MCPWire.Failure("Give names: the pictures to move to the Trash, from visor_status' waiting list.")
+            }
+            self = .trashPictures(names)
+        case .addPictures:
+            guard let paths = try decode(MCPPictureArguments.self).paths, !paths.isEmpty else {
+                throw MCPWire.Failure("Give paths: absolute paths of the pictures to add.")
+            }
+            self = .addPictures(paths)
         }
     }
 }
@@ -90,8 +145,7 @@ final class MCP {
     func reply(to line: Data) async -> Data {
         let message: String
         do {
-            let request = try JSONDecoder().decode(MCPRequest.self, from: line)
-            let result = try await run(try MCPCommand(request))
+            let result = try await run(try MCPCommand(line))
             return try JSONEncoder().encode(Reply(result: result))
         } catch let failure as MCPWire.Failure {
             message = failure.message

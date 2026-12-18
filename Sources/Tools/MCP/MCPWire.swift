@@ -10,14 +10,18 @@ import Foundation
 enum MCPTool: String, CaseIterable, Sendable {
     case listDesktops = "list_desktops"
     case switchDesktop = "switch_desktop"
+    case jetpackSettings = "jetpack_settings"
     case commsStatus = "comms_status"
     case engageHighStereo = "engage_high_stereo"
     case releaseHighStereo = "release_high_stereo"
+    case commsSettings = "comms_settings"
     case visorStatus = "visor_status"
     case nextWallpaper = "next_wallpaper"
     case restoreWallpaper = "restore_wallpaper"
-    case setWallpaperInterval = "set_wallpaper_interval"
-    case setWallpaperShuffle = "set_wallpaper_shuffle"
+    case visorSettings = "visor_settings"
+    case approvePictures = "approve_pictures"
+    case trashPictures = "trash_pictures"
+    case addPictures = "add_pictures"
 
     var summary: String {
         switch self {
@@ -26,6 +30,9 @@ enum MCPTool: String, CaseIterable, Sendable {
         case .switchDesktop:
             return "Switches to another desktop on the display under the pointer. Give either index (its 1-based "
                 + "position in list_desktops) or direction (left or right). Needs Jetpack on and Spacesuit's input permission."
+        case .jetpackSettings:
+            return "Reads Jetpack's settings, or changes the ones you give, as on its settings page. "
+                + "Returns all of them. Call it with no arguments to read them."
         case .commsStatus:
             return "Says what Comms is doing with the AirPods, such as \"48 kHz High Stereo\" or \"Off\". Read-only."
         case .engageHighStereo:
@@ -34,26 +41,34 @@ enum MCPTool: String, CaseIterable, Sendable {
                 + "Comms stays on and engages when they connect."
         case .releaseHighStereo:
             return "Turns Comms off: the AirPods go back to normal audio and the mic is released."
+        case .commsSettings:
+            return "Reads Comms' settings, or changes the ones you give, as on its settings page. A preset is applied "
+                + "first, then the other settings you give. Returns all of them, and the connected headsets."
         case .visorStatus:
-            return "Says whether Visor rotates the wallpaper, which picture is showing and how many new pictures "
-                + "wait for the user's approval. Read-only."
+            return "Says whether Visor rotates the wallpaper, which picture is showing and which new pictures "
+                + "wait for approval. Read-only."
         case .nextWallpaper:
             return "Shows the next picture from Visor's wallpapers folder on every Space and display."
         case .restoreWallpaper:
             return "Puts back the wallpapers from before Visor's first change and turns Visor's rotation off. "
-                + "Rotation stays off until the user turns it on in Spacesuit; next_wallpaper shows one "
-                + "picture but doesn't restart it."
-        case .setWallpaperInterval:
-            return "Sets how often Visor changes the wallpaper, in minutes (1 to 10080, one week). "
-                + "The countdown starts again from now. The Visor page shows the new value at once."
-        case .setWallpaperShuffle:
-            return "Turns Visor's shuffle on (pictures in random order) or off (in order by name)."
+                + "Rotation stays off until it is turned on again; next_wallpaper shows one picture but doesn't restart it."
+        case .visorSettings:
+            return "Reads Visor's settings, or changes the ones you give, as on its settings page. Returns all of them. "
+                + "wallhaven can only be turned off here: turning it on needs the user to accept wallhaven.cc's terms in Spacesuit."
+        case .approvePictures:
+            return "Approves pictures waiting in the wallpapers folder (names from visor_status), so Visor may show them. "
+                + "Without names, approves all of them."
+        case .trashPictures:
+            return "Moves pictures waiting for approval (names from visor_status) to the Trash."
+        case .addPictures:
+            return "Copies picture files (JPEG, PNG or HEIC, by absolute path) into the wallpapers folder and approves them."
         }
     }
 
     var readOnly: Bool { [.listDesktops, .commsStatus, .visorStatus].contains(self) }
 
     /// JSON Schema of the arguments, as JSON text (the helper decodes it into the SDK's type).
+    /// The app refuses argument names that aren't in it.
     var inputSchema: String {
         switch self {
         case .switchDesktop:
@@ -62,29 +77,115 @@ enum MCPTool: String, CaseIterable, Sendable {
                 "index": {"type": "integer", "minimum": 1, "description": "1-based position in list_desktops' desktops list"},
                 "direction": {"type": "string", "enum": ["left", "right"], "description": "One desktop left or right"}}}
             """#
-        case .setWallpaperInterval:
+        case .jetpackSettings:
             return #"""
-            {"type": "object", "required": ["minutes"], "properties": {
-                "minutes": {"type": "integer", "minimum": 1, "maximum": 10080, "description": "Minutes between pictures"}}}
+            {"type": "object", "properties": {
+                "on": {"type": "boolean", "description": "Jetpack on or off"},
+                "keyboard": {"type": "boolean", "description": "Switch with Ctrl+Left / Ctrl+Right"},
+                "swipe": {"type": "boolean", "description": "Switch with a three-finger swipe"},
+                "speed": {"type": "string", "enum": ["fast", "faster", "fastest", "instant"], "description": "Transition speed"},
+                "followApps": {"type": "boolean", "description": "Jump to an app's desktop on Cmd+Tab or a Dock click"},
+                "stayOnEmptyDesktops": {"type": "boolean", "description": "Stay on empty desktops"},
+                "turnOffAnimatedShortcuts": {"type": "boolean", "description": "Turn off macOS's own animated Ctrl+arrow shortcuts"}}}
             """#
-        case .setWallpaperShuffle:
+        case .commsSettings:
             return #"""
-            {"type": "object", "required": ["shuffle"], "properties": {
-                "shuffle": {"type": "boolean", "description": "true for random order, false for order by name"}}}
+            {"type": "object", "properties": {
+                "preset": {"type": "string", "enum": ["balanced", "alwaysReady", "batterySaver"], "description": "Applied before the other settings"},
+                "instantMic": {"type": "boolean", "description": "Keep the mic ready so dictation starts at once"},
+                "pauseWhenIdle": {"type": "string", "enum": ["never", "5 min", "10 min", "30 min", "15 min after mic"], "description": "Back to normal audio after this"},
+                "keepActiveWhilePlaying": {"type": "boolean", "description": "Wait for audio to stop before pausing"},
+                "pauseOnSleep": {"type": "boolean"},
+                "pauseOnScreenLock": {"type": "boolean"},
+                "notifyIfAirPodsDrop": {"type": "boolean", "description": "Notify if AirPods drop during a call"},
+                "turnOnWhenAirPodsConnect": {"type": "boolean"},
+                "headset": {"type": "string", "description": "Name of a connected headset (see headsets) for Comms to use"}}}
+            """#
+        case .visorSettings:
+            return #"""
+            {"type": "object", "properties": {
+                "on": {"type": "boolean", "description": "Rotate the wallpaper on a timer"},
+                "folder": {"type": "string", "description": "Absolute path of an existing wallpapers folder"},
+                "intervalMinutes": {"type": "integer", "minimum": 1, "maximum": 10080, "description": "Minutes between pictures"},
+                "shuffle": {"type": "boolean", "description": "Random order instead of by name"},
+                "onlyApprovedPictures": {"type": "boolean", "description": "Files that appear in the folder some other way wait for approval"},
+                "wallhaven": {"type": "boolean", "description": "Wallhaven downloads; can only be turned off here"}}}
+            """#
+        case .approvePictures:
+            return #"""
+            {"type": "object", "properties": {
+                "names": {"type": "array", "items": {"type": "string"}, "description": "File names from visor_status' waiting list; omit for all"}}}
+            """#
+        case .trashPictures:
+            return #"""
+            {"type": "object", "required": ["names"], "properties": {
+                "names": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "File names from visor_status' waiting list"}}}
+            """#
+        case .addPictures:
+            return #"""
+            {"type": "object", "required": ["paths"], "properties": {
+                "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Absolute paths of picture files"}}}
             """#
         default:
             return #"{"type": "object", "properties": {}}"#
         }
     }
+
+    /// The argument names its schema declares.
+    var argumentNames: Set<String> {
+        let schema = (try? JSONSerialization.jsonObject(with: Data(inputSchema.utf8))) as? [String: Any]
+        return Set(((schema?["properties"] as? [String: Any]) ?? [:]).keys)
+    }
 }
 
-/// One tool call, from the helper to the app. Arguments are flat, each named as in its tool's schema.
-struct MCPRequest: Codable, Equatable, Sendable {
-    var tool: String
+// One tool call, from the helper to the app: {"tool": "visor_settings", "arguments": {...}}, the
+// arguments as the AI app sent them. The app checks them (MCPCommand), so the helper needn't.
+
+struct MCPSwitchArguments: Codable, Equatable, Sendable {
     var index: Int?
     var direction: String?
-    var minutes: Int?
+}
+
+/// jetpack_settings' arguments (only those to change) and reply (all of them).
+struct MCPJetpackSettings: Codable, Equatable, Sendable {
+    var on: Bool?
+    var keyboard: Bool?
+    var swipe: Bool?
+    var speed: String?
+    var followApps: Bool?
+    var stayOnEmptyDesktops: Bool?
+    var turnOffAnimatedShortcuts: Bool?
+}
+
+/// comms_settings' arguments and reply. `headsets` is in the reply only; `preset` reads "custom"
+/// when the settings match no preset.
+struct MCPCommsSettings: Codable, Equatable, Sendable {
+    var preset: String?
+    var instantMic: Bool?
+    var pauseWhenIdle: String?
+    var keepActiveWhilePlaying: Bool?
+    var pauseOnSleep: Bool?
+    var pauseOnScreenLock: Bool?
+    var notifyIfAirPodsDrop: Bool?
+    var turnOnWhenAirPodsConnect: Bool?
+    var headset: String?
+    var headsets: [String]?
+}
+
+/// visor_settings' arguments and reply.
+struct MCPVisorSettings: Codable, Equatable, Sendable {
+    var on: Bool?
+    var folder: String?
+    var intervalMinutes: Int?
     var shuffle: Bool?
+    var onlyApprovedPictures: Bool?
+    var wallhaven: Bool?
+}
+
+/// approve_pictures', trash_pictures' and add_pictures' arguments.
+struct MCPPictureArguments: Codable, Equatable, Sendable {
+    var names: [String]?
+    var paths: [String]?
 }
 
 // The results the app sends back, one shape per tool.
@@ -122,14 +223,10 @@ struct MCPVisor: Codable, Equatable, Sendable {
     var on: Bool
     /// File name of the picture showing, if Visor can tell.
     var current: String?
-    /// Pictures that wait for the user to approve them in Spacesuit.
-    var pendingApproval: Int
+    /// File names of the pictures that wait for approval.
+    var waiting: [String]
     /// Visor's last error, if the last change failed.
     var error: String?
-    /// Minutes between pictures.
-    var intervalMinutes: Int
-    /// Random order instead of by name.
-    var shuffle: Bool
 }
 
 enum MCPWire {

@@ -67,16 +67,21 @@ For Claude Desktop, add this to `~/Library/Application Support/Claude/claude_des
 | --- | --- |
 | `list_desktops` | Lists the desktops on each display and which one is showing. Read-only. |
 | `switch_desktop` | Switches to a desktop by its number, or one step left or right. Needs Jetpack on. |
+| `jetpack_settings` | Reads or changes Jetpack's settings: on/off, keyboard, swipe, speed, follow apps, empty desktops, macOS shortcuts. |
 | `comms_status` | Says what Comms is doing with the AirPods. Read-only. |
 | `engage_high_stereo`, `release_high_stereo` | Turn Comms on or off, like the Shortcuts actions. With no AirPods connected, Comms stays on and waits for them. |
-| `visor_status` | Says whether Visor rotates, which picture is showing and how many wait for approval. Read-only. |
+| `comms_settings` | Reads or changes Comms' settings: preset, Instant Mic, idle pause, sleep and lock, notifications, auto-on, headset. |
+| `visor_status` | Says whether Visor rotates, which picture is showing and which pictures wait for approval. Read-only. |
 | `next_wallpaper` | Shows the next picture. |
 | `restore_wallpaper` | Puts back your wallpapers from before Visor and turns rotation off until you turn it on again. |
-| `set_wallpaper_interval` | Sets how often Visor changes the picture, from 1 minute to a week. |
-| `set_wallpaper_shuffle` | Turns Visor's shuffle on or off. |
+| `visor_settings` | Reads or changes Visor's settings: rotation, folder, interval (1 minute to a week), shuffle, approved-only, Wallhaven off. |
+| `approve_pictures`, `trash_pictures` | Approve pictures waiting for approval, or move them to the Trash. |
+| `add_pictures` | Copies picture files into the wallpapers folder and approves them. |
 
-Agents can't approve or trash pictures, and Visor's interval and shuffle are the only settings they can
-change. Approving a picture stays your call. A change made by an agent shows on the settings page at once.
+Agents can change every setting on the Jetpack, Comms and Visor pages, and the page shows each change at once.
+They can't change Settings › General, and they can't turn Wallhaven downloads on: that needs you to accept
+wallhaven.cc's terms in Spacesuit. With **Only use approved pictures** on, remember that an agent can now
+approve pictures too.
 
 The AI app starts `spacesuit-mcp`, a small helper inside Spacesuit.app, and talks to it over stdin and
 stdout. The helper passes each call to the running Spacesuit through a socket in

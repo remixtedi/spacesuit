@@ -44,10 +44,12 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_wallhaven_session_keeps_no_identifiers", test_wallhaven_session_keeps_no_identifiers),
     ("test_wallhaven_refuses_redirects_off_wallhaven", test_wallhaven_refuses_redirects_off_wallhaven),
     // MCP
-    ("test_mcp_request_encodes_flat_and_round_trips", test_mcp_request_encodes_flat_and_round_trips),
+    ("test_mcp_requests_check_argument_names_and_types", test_mcp_requests_check_argument_names_and_types),
     ("test_mcp_tools_map_to_commands", test_mcp_tools_map_to_commands),
     ("test_mcp_catalog_is_valid", test_mcp_catalog_is_valid),
     ("test_mcp_socket_exists_only_while_on_and_is_private", test_mcp_socket_exists_only_while_on_and_is_private),
+    ("test_mcp_settings_tools_change_the_live_models", test_mcp_settings_tools_change_the_live_models),
+    ("test_mcp_picture_tools_approve_add_and_refuse_unknown_names", test_mcp_picture_tools_approve_add_and_refuse_unknown_names),
     ("test_mcp_clients_build_quoted_commands", test_mcp_clients_build_quoted_commands),
     ("test_mcp_clients_parse_status", test_mcp_clients_parse_status),
     ("test_mcp_clients_add_remove_and_status_run_the_cli", test_mcp_clients_add_remove_and_status_run_the_cli),

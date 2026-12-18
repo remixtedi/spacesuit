@@ -3,24 +3,46 @@ import Foundation
 // The MCP socket and its messages. The socket lives in a short temp path (sun_path holds 104 bytes),
 // never under the real home folder, and the tool calls reach a fake, never Jetpack, Comms or Visor.
 
-func test_mcp_request_encodes_flat_and_round_trips() {
-    let request = MCPRequest(tool: "switch_desktop", index: 2, direction: nil)
-    let data = try! JSONEncoder().encode(request)
-    let object = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
-    check(Set(object.keys) == ["tool", "index"], "nil arguments are left out: \(object.keys.sorted())")
-    check(try! JSONDecoder().decode(MCPRequest.self, from: data) == request, "decodes to the same request")
-    let bare = try! JSONDecoder().decode(MCPRequest.self, from: Data(#"{"tool":"comms_status"}"#.utf8))
-    check(bare == MCPRequest(tool: "comms_status"), "arguments are optional")
+/// A request line as the helper sends it.
+func mcpLine(_ tool: String, _ arguments: [String: Any]? = nil) -> Data {
+    var object: [String: Any] = ["tool": tool]
+    if let arguments { object["arguments"] = arguments }
+    return try! JSONSerialization.data(withJSONObject: object)
+}
+
+func test_mcp_requests_check_argument_names_and_types() {
+    func failure(_ line: Data) -> String? {
+        do { _ = try MCPCommand(line); return nil } catch { return (error as? MCPWire.Failure)?.message ?? "\(error)" }
+    }
+    check((try? MCPCommand(Data(#"{"tool":"comms_status"}"#.utf8))) == .commsStatus, "arguments are optional")
+    check(failure(Data("not json".utf8)) == "Spacesuit couldn't read the request.", "garbage is refused")
+    check(failure(mcpLine("approve_everything")) == "Unknown tool: approve_everything", "unknown tools are refused")
+    // A misspelt setting must fail loudly, not be dropped and reported as done.
+    check(failure(mcpLine("visor_settings", ["shufle": true]))
+          == "visor_settings has no argument shufle. It takes folder, intervalMinutes, on, onlyApprovedPictures, shuffle, wallhaven.",
+          "unknown argument names are refused, got \(failure(mcpLine("visor_settings", ["shufle": true])) ?? "nil")")
+    check(failure(mcpLine("comms_status", ["on": true])) == "comms_status has no argument on. It takes no arguments.",
+          "tools without arguments refuse any")
+    check(failure(mcpLine("visor_settings", ["shuffle": "yes"]))
+          == "visor_settings: shuffle has the wrong type; see the tool's input schema.", "wrong types are refused")
+    check(failure(mcpLine("jetpack_settings", ["on": 1])) != nil, "a number is not a boolean")
+    // Every key a schema lists is a field the app decodes, or the app would accept it and do nothing.
+    func fields(_ value: Any) -> Set<String> { Set(Mirror(reflecting: value).children.compactMap(\.label)) }
+    check(MCPTool.switchDesktop.argumentNames == fields(MCPSwitchArguments()), "switch_desktop schema matches")
+    check(MCPTool.jetpackSettings.argumentNames == fields(MCPJetpackSettings()), "jetpack_settings schema matches")
+    check(MCPTool.commsSettings.argumentNames == fields(MCPCommsSettings()).subtracting(["headsets"]), "comms_settings schema matches")
+    check(MCPTool.visorSettings.argumentNames == fields(MCPVisorSettings()), "visor_settings schema matches")
+    for tool in [MCPTool.approvePictures, .trashPictures, .addPictures] {
+        check(tool.argumentNames.isSubset(of: fields(MCPPictureArguments())), "\(tool.rawValue) schema matches")
+    }
 }
 
 func test_mcp_tools_map_to_commands() {
-    func command(_ tool: String, index: Int? = nil, direction: String? = nil, minutes: Int? = nil, shuffle: Bool? = nil) -> MCPCommand? {
-        try? MCPCommand(MCPRequest(tool: tool, index: index, direction: direction, minutes: minutes, shuffle: shuffle))
-    }
+    func command(_ tool: String, _ arguments: [String: Any]? = nil) -> MCPCommand? { try? MCPCommand(mcpLine(tool, arguments)) }
     check(command("list_desktops") == .listDesktops, "list_desktops")
-    check(command("switch_desktop", index: 3) == .switchDesktop(.index(3)), "switch by index")
-    check(command("switch_desktop", direction: "left") == .switchDesktop(.left), "switch left")
-    check(command("switch_desktop", direction: "right") == .switchDesktop(.right), "switch right")
+    check(command("switch_desktop", ["index": 3]) == .switchDesktop(.index(3)), "switch by index")
+    check(command("switch_desktop", ["direction": "left"]) == .switchDesktop(.left), "switch left")
+    check(command("switch_desktop", ["direction": "right"]) == .switchDesktop(.right), "switch right")
     check(command("comms_status") == .commsStatus, "comms_status")
     check(command("engage_high_stereo") == .engageHighStereo, "engage_high_stereo")
     check(Comms.engageResult(.noSupportedDevice) == "On, waiting for supported AirPods to connect", "engage with no AirPods says it waits")
@@ -29,22 +51,49 @@ func test_mcp_tools_map_to_commands() {
     check(command("visor_status") == .visorStatus, "visor_status")
     check(command("next_wallpaper") == .nextWallpaper, "next_wallpaper")
     check(command("restore_wallpaper") == .restoreWallpaper, "restore_wallpaper")
-    check(command("set_wallpaper_interval", minutes: 4) == .setWallpaperInterval(minutes: 4), "set_wallpaper_interval")
-    check(command("set_wallpaper_interval", minutes: 10080) == .setWallpaperInterval(minutes: 10080), "up to a week")
-    check(command("set_wallpaper_interval") == nil, "interval needs minutes")
-    check(command("set_wallpaper_interval", minutes: 0) == nil, "at least a minute")
-    check(command("set_wallpaper_interval", minutes: 10081) == nil, "at most a week")
-    check(command("set_wallpaper_shuffle", shuffle: true) == .setWallpaperShuffle(true), "shuffle on")
-    check(command("set_wallpaper_shuffle", shuffle: false) == .setWallpaperShuffle(false), "shuffle off")
-    check(command("set_wallpaper_shuffle") == nil, "shuffle needs a value")
-    let needArguments: Set<MCPTool> = [.switchDesktop, .setWallpaperInterval, .setWallpaperShuffle]
-    check(MCPTool.allCases.allSatisfy { needArguments.contains($0) || command($0.rawValue) != nil }, "every tool maps to a command")
 
     check(command("switch_desktop") == nil, "switch needs index or direction")
-    check(command("switch_desktop", index: 0) == nil, "index starts at 1")
-    check(command("switch_desktop", index: 2, direction: "left") == nil, "not both")
-    check(command("switch_desktop", direction: "up") == nil, "only left or right")
-    check(command("approve_pictures") == nil, "unknown tools are refused")
+    check(command("switch_desktop", ["index": 0]) == nil, "index starts at 1")
+    check(command("switch_desktop", ["index": 2, "direction": "left"]) == nil, "not both")
+    check(command("switch_desktop", ["direction": "up"]) == nil, "only left or right")
+
+    // Settings tools: no arguments reads them; values are checked like the settings pages do.
+    check(command("jetpack_settings") == .jetpackSettings(MCPJetpackSettings()), "jetpack_settings reads")
+    check(command("jetpack_settings", ["speed": "faster", "swipe": false])
+          == .jetpackSettings(MCPJetpackSettings(swipe: false, speed: "faster")), "jetpack_settings changes")
+    check(command("jetpack_settings", ["speed": "warp"]) == nil, "only Jetpack's speeds")
+    check(command("comms_settings", ["preset": "batterySaver", "pauseWhenIdle": "15 min after mic"])
+          == .commsSettings(MCPCommsSettings(preset: "batterySaver", pauseWhenIdle: "15 min after mic")), "comms_settings")
+    check(command("comms_settings", ["preset": "custom"]) == nil, "custom is read-only")
+    check(command("comms_settings", ["pauseWhenIdle": "7 min"]) == nil, "only the page's idle choices")
+    check(command("comms_settings", ["headsets": ["x"]]) == nil, "the headset list is read-only")
+    check(command("visor_settings", ["intervalMinutes": 4, "shuffle": true])
+          == .visorSettings(MCPVisorSettings(intervalMinutes: 4, shuffle: true)), "visor_settings")
+    check(command("visor_settings", ["intervalMinutes": 10080]) != nil, "up to a week")
+    check(command("visor_settings", ["intervalMinutes": 0]) == nil, "at least a minute")
+    check(command("visor_settings", ["intervalMinutes": 10081]) == nil, "at most a week")
+    check(command("visor_settings", ["folder": "Pictures"]) == nil, "the folder is an absolute path")
+
+    check(command("approve_pictures") == .approvePictures(nil), "approve all")
+    check(command("approve_pictures", ["names": ["a.jpg"]]) == .approvePictures(["a.jpg"]), "approve some")
+    check(command("trash_pictures", ["names": ["a.jpg"]]) == .trashPictures(["a.jpg"]), "trash")
+    check(command("trash_pictures") == nil && command("trash_pictures", ["names": []]) == nil, "trash needs names")
+    check(command("trash_pictures", ["paths": ["/a.jpg"]]) == nil, "trash takes names, not paths")
+    check(command("add_pictures", ["paths": ["/a.jpg"]]) == .addPictures(["/a.jpg"]), "add")
+    check(command("add_pictures") == nil, "add needs paths")
+
+    // The schemas' allowed values are the ones the app accepts, and the pages' own.
+    func allowed(_ tool: MCPTool, _ key: String) -> [String]? {
+        let schema = (try? JSONSerialization.jsonObject(with: Data(tool.inputSchema.utf8))) as? [String: Any]
+        return ((schema?["properties"] as? [String: Any])?[key] as? [String: Any])?["enum"] as? [String]
+    }
+    check(allowed(.jetpackSettings, "speed") == MCPCommand.speeds, "speed schema matches, got \(String(describing: allowed(.jetpackSettings, "speed")))")
+    check(MCPCommand.speeds.count == JetpackSpeed.allCases.count, "one name per speed")
+    check(allowed(.commsSettings, "pauseWhenIdle") == MCPCommand.idleChoices, "idle schema matches, got \(MCPCommand.idleChoices)")
+    check(allowed(.commsSettings, "preset") == CommsPreset.allCases.map(\.rawValue), "preset schema matches")
+
+    let needArguments: Set<MCPTool> = [.switchDesktop, .trashPictures, .addPictures]
+    check(MCPTool.allCases.allSatisfy { needArguments.contains($0) || command($0.rawValue) != nil }, "every tool maps to a command")
 }
 
 func test_mcp_catalog_is_valid() {
@@ -102,8 +151,8 @@ func test_mcp_socket_exists_only_while_on_and_is_private() {
     }
     check(json(send(#"{"tool":"comms_status"}"#)) == ["result": ["on": true, "status": "48 kHz High Stereo"]], "a call gets the result")
     check(seen == [.commsStatus], "the call ran the mapped command, got \(seen)")
-    let refused = send(#"{"tool":"approve_pictures"}"#)
-    check(json(refused) == ["error": "Unknown tool: approve_pictures"], "an unknown tool gets an error, got \(refused)")
+    let refused = send(#"{"tool":"format_disk"}"#)
+    check(json(refused) == ["error": "Unknown tool: format_disk"], "an unknown tool gets an error, got \(refused)")
     check(seen == [.commsStatus], "an unknown tool runs nothing")
 
     mcp.enabled = false
