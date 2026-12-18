@@ -366,13 +366,14 @@ final class Comms {
         activePreset?.title ?? "Custom"
     }
 
-    func applyPreset(_ preset: CommsPreset) {
+    /// `instantMic: false` (agents): set with the rest, so the mic is never opened, even for a moment.
+    func applyPreset(_ preset: CommsPreset, instantMic: Bool = true) {
         isIdlePaused = false
         idlePauseReason = "Idle"
         pendingMicIdleRelease = false
         pauseOnSleep = true
         pauseOnScreenLock = false
-        prewarmMic = true
+        prewarmMic = instantMic
 
         switch preset {
         case .balanced:

@@ -84,7 +84,7 @@ extension MCP {
                 }
                 headsetUID = headset.outputUID
             }
-            // Every preset turns Instant Mic on.
+            // Every preset turns Instant Mic on, unless instantMic: false comes with it.
             comms.refreshMicrophoneAuthorizationStatus()
             if !comms.prewarmMic, new.instantMic ?? (new.preset != nil), comms.micAuthStatus == .notDetermined {
                 throw MCPWire.Failure(micPrompt)
@@ -93,7 +93,8 @@ extension MCP {
                 throw MCPWire.Failure("Turning notifications on would show macOS's permission prompt. "
                     + "Turn on \"Notify if AirPods drop during a call\" on Spacesuit's Comms page instead.")
             }
-            if let preset = new.preset.flatMap(CommsPreset.init(rawValue:)) { comms.applyPreset(preset) }
+            // Live test: preset then instantMic false opened the mic for 2 ms, which asks for it when undecided.
+            if let preset = new.preset.flatMap(CommsPreset.init(rawValue:)) { comms.applyPreset(preset, instantMic: new.instantMic ?? true) }
             set(new.instantMic, comms, \.prewarmMic)
             if let choice = new.pauseWhenIdle {
                 switch choice {
@@ -149,7 +150,15 @@ extension MCP {
         case .trashPictures(let names):
             await withCheckedContinuation { done in visor.refreshPending { done.resume() } }
             let pictures = try waiting(names, in: visor)
+            // Live test: an agent pointed Visor at any folder and trashed what was there. Only the user
+            // trashes pictures they didn't get from an agent.
+            let others = pictures.filter { !addedByAgents.contains($0.path) }
+            guard others.isEmpty else {
+                throw MCPWire.Failure("trash_pictures only trashes pictures add_pictures added. "
+                    + "The user can trash \(others.map(\.lastPathComponent).joined(separator: ", ")) on Spacesuit's Visor page.")
+            }
             try await finish { done in visor.trash(pictures, then: done) }
+            addedByAgents.subtract(pictures.map(\.path))
             return visorStatus(visor)
         case .addPictures(let paths):
             let files = paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
@@ -161,23 +170,34 @@ extension MCP {
                 throw MCPWire.Failure("Added nothing. Give JPEG, PNG or HEIC files up to 200 MB outside Desktop, "
                     + "Documents, Downloads, iCloud Drive, ~/Library and external volumes.")
             }
+            await withCheckedContinuation { done in visor.refreshPending { done.resume() } }
+            let before = Set(visor.pending)
             // Not approved: with onlyApprovedPictures on they wait for approve_pictures, by name.
             try await finish { done in visor.add(usable, approving: false, then: done) }
+            // The copies are new in the waiting list; a file that was in the folder already isn't.
+            addedByAgents.formUnion(Set(visor.pending).subtracting(before).map(\.path))
             var status = visorStatus(visor)
             status.skipped = skipped
             return status
         }
     }
 
+    /// Pictures add_pictures copied in since Spacesuit started: the only ones trash_pictures trashes.
+    @MainActor private static var addedByAgents: Set<String> = []
+
     private static let micPrompt = "Comms' Instant Mic would show macOS's microphone prompt. Allow the microphone "
         + "in Spacesuit's General page first."
 
     /// Places macOS guards with a permission prompt: reading them from Spacesuit would show one.
     nonisolated static func promptsForAccess(_ url: URL) -> Bool {
-        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
         let protected = ["Desktop", "Documents", "Downloads", "Library"].map { userHome.appendingPathComponent($0).path }
             + ["/Volumes", "/Network"]
-        return protected.contains { path == $0 || path.hasPrefix($0 + "/") } || path.contains(".photoslibrary")
+        func inside(_ path: String) -> Bool {
+            protected.contains { path == $0 || path.hasPrefix($0 + "/") } || path.contains(".photoslibrary")
+        }
+        // The path as given first: resolving links looks up each part, so a protected path is never touched.
+        let given = url.standardizedFileURL
+        return inside(given.path) || inside(given.resolvingSymlinksInPath().path)
     }
 
     /// Lists the folder off the main thread and gives up after `timeout` (a slow network share,

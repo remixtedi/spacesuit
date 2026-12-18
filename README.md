@@ -76,7 +76,7 @@ For Claude Desktop, add this to `~/Library/Application Support/Claude/claude_des
 | `restore_wallpaper` | Puts back your wallpapers from before Visor and turns rotation off until you turn it on again. |
 | `visor_settings` | Reads or changes Visor's settings: rotation, folder, interval (1 minute to a week), shuffle, approved-only, Wallhaven off. |
 | `approve_pictures`, `trash_pictures` | Approve pictures waiting for approval, or move them to the Trash. |
-| `add_pictures` | Copies picture files into the wallpapers folder and approves them. |
+| `add_pictures` | Copies picture files into the wallpapers folder. With approved-only on, they wait for approval. |
 
 Agents can change every setting on the Jetpack, Comms and Visor pages, and the page shows each change at once.
 They can't change Settings › General, and they can't turn Wallhaven downloads on: that needs you to accept
@@ -90,6 +90,8 @@ wallhaven.cc's terms in Spacesuit.
   pictures can't be added from there. Instant Mic, AirPods notifications and Jetpack can't be turned on until
   you've allowed the microphone, notifications or Accessibility.
 - **Added pictures** must be real JPEG, PNG or HEIC files of at most 200 MB; the reply lists what was skipped.
+- **Trash:** an agent can trash only pictures it added with `add_pictures` since Spacesuit started. Every
+  other picture only you can trash, on the Visor page.
 
 The AI app starts `spacesuit-mcp`, a small helper inside Spacesuit.app, and talks to it over stdin and
 stdout. The helper passes each call to the running Spacesuit through a socket in

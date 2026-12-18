@@ -30,10 +30,11 @@ enum MCPCommand: Equatable {
             throw MCPWire.Failure("\(name): arguments must be an object.")
         }
         let arguments = object["arguments"] as? [String: Any] ?? [:]
-        // JSONDecoder reads 5.0 as the integer 5; the schema says whole numbers only.
+        // 5.0 counts as the integer 5, as in JSON Schema and the helper (the MCP SDK reads it as 5);
+        // 4.5 gets a clear message instead of JSONDecoder's.
         for (key, type) in tool.argumentTypes where type == "integer" {
             if let number = arguments[key] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-               CFNumberIsFloatType(number) {
+               number.doubleValue.rounded() != number.doubleValue {
                 throw MCPWire.Failure("\(name): \(key) must be a whole number.")
             }
         }

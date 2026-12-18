@@ -172,7 +172,11 @@ final class Visor {
 
     func trash(_ pictures: [URL], then done: ((String?) -> Void)? = nil) {
         onWork("Couldn't move the picture to the Trash", then: done) { _, _ in
-            for picture in pictures { try FileManager.default.trashItem(at: picture, resultingItemURL: nil) }
+            for picture in pictures {
+                // Tests: never put their files in the user's real Trash.
+                if isTestBuild { try FileManager.default.removeItem(at: picture); continue }
+                try FileManager.default.trashItem(at: picture, resultingItemURL: nil)
+            }
         }
     }
 

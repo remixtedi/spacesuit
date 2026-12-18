@@ -229,7 +229,20 @@ func test_mcp_picture_tools_approve_add_and_refuse_unknown_names() {
         + "Documents, Downloads, iCloud Drive, ~/Library and external volumes."
     check(models.call("add_pictures", ["paths": [gone.path]]) == .failure(MCPWire.Failure(nothing)), "a missing file")
     check(models.call("add_pictures", ["paths": [fake.path]]) == .failure(MCPWire.Failure(nothing)), "a fake picture, same answer")
-    // shortcut: trash_pictures' success path isn't run, because it would put the temp file in the real Trash.
+
+    // trash_pictures trashes only what add_pictures added. Live test: an agent pointed Visor at a
+    // folder, turned approval on and trashed a picture it never added. (Test builds delete, not trash.)
+    check(models.call("trash_pictures", ["names": ["old.jpg", "from-agent.jpg"]])
+          == .failure(MCPWire.Failure("trash_pictures only trashes pictures add_pictures added. "
+                                      + "The user can trash old.jpg on Spacesuit's Visor page.")),
+          "a picture the agent didn't add is refused, got \(models.call("trash_pictures", ["names": ["old.jpg"]]))")
+    check(FileManager.default.fileExists(atPath: folder.appendingPathComponent("from-agent.jpg").path), "and the whole call trashed nothing")
+    // Adding a picture that is in the folder already copies nothing, so it doesn't make it trashable.
+    check((try? models.call("add_pictures", ["paths": [folder.appendingPathComponent("old.jpg").path]]).get()) != nil, "re-adding old.jpg")
+    check((try? models.call("trash_pictures", ["names": ["old.jpg"]]).get()) == nil, "re-adding doesn't make it trashable")
+    check((try? models.call("trash_pictures", ["names": ["from-agent.jpg"]]).get())?["waiting"] as? [String] == ["old.jpg"],
+          "the agent's own picture is trashed")
+    check(try! FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["new.jpg", "old.jpg"], "only it is gone")
 }
 
 @MainActor
@@ -286,4 +299,18 @@ func test_mcp_refuses_folders_and_changes_that_would_show_a_permission_prompt() 
     check((try? mcpCall("engage_high_stereo", jetpack: jetpack, visor: visor, comms: undecided).get()) == nil,
           "engaging with Instant Mic on would prompt for the mic")
     check(!undecided.isEnabled, "and Comms stays off")
+
+    // Live test: a preset with instantMic false, while engaged, opened the mic for a moment, and an
+    // undecided mic would have shown the prompt.
+    var requests = 0
+    let engaged = fixture.makeController(micAuthorization: { .notDetermined }, requestMicAccess: { _ in requests += 1 })
+    engaged.prewarmMic = false
+    engaged.isEnabled = true
+    engaged.finishSetupGuide()
+    waitUntil("engaged 48 kHz") { engaged.state == .activeHighStereo }
+    check((try? mcpCall("comms_settings", ["preset": "balanced", "instantMic": false],
+                        jetpack: jetpack, visor: visor, comms: engaged).get()) != nil, "a preset without Instant Mic is allowed")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    check(requests == 0 && !engaged.prewarmMic, "and never asks for the mic, asked \(requests) times")
+    engaged.isEnabled = false
 }

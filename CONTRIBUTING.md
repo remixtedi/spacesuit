@@ -65,7 +65,8 @@ scripts/            build.sh, make-icon.sh
   `MCPCommand` (MCP.swift). Agents may change whatever the Jetpack, Comms and Visor pages can, on the live
   model (never only in UserDefaults, or the page goes stale), and nothing in Settings › General. A new setting
   on those pages gets a field in its `*_settings` tool and a check in `tests/MCPSettingsTests.swift`.
-  An agent must never cause a macOS permission prompt, and approves Visor pictures only by name.
+  An agent must never cause a macOS permission prompt, approves Visor pictures only by name, and trashes
+  only pictures it added.
 - **Settings keys** start with the tool's name (`jetpack.`, `visor.`, `comms.`, `usage.`, `mcp.`).
 - **App icon:** after changing `Sources/App/Helmet.swift`, run `scripts/make-icon.sh` and commit `Resources/`.
 

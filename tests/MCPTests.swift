@@ -27,8 +27,11 @@ func test_mcp_requests_check_argument_names_and_types() {
           == "visor_settings: shuffle has the wrong type; see the tool's input schema.", "wrong types are refused")
     check(failure(mcpLine("jetpack_settings", ["on": 1])) != nil, "a number is not a boolean")
     // Raw text: JSONSerialization would write a Swift 5.0 as 5.
-    check(failure(Data(#"{"tool":"visor_settings","arguments":{"intervalMinutes":5.0}}"#.utf8))
-          == "visor_settings: intervalMinutes must be a whole number.", "5.0 is not a whole number to the schema")
+    // 5.0 is the integer 5 to JSON Schema, and the helper's MCP SDK already reads it as 5.
+    check((try? MCPCommand(Data(#"{"tool":"visor_settings","arguments":{"intervalMinutes":5.0}}"#.utf8)))
+          == .visorSettings(MCPVisorSettings(intervalMinutes: 5)), "5.0 is the whole number 5")
+    check(failure(Data(#"{"tool":"visor_settings","arguments":{"intervalMinutes":4.5}}"#.utf8))
+          == "visor_settings: intervalMinutes must be a whole number.", "4.5 is not a whole number")
     check(failure(Data(#"{"tool":"switch_desktop","arguments":{"index":1.5}}"#.utf8)) != nil, "nor is 1.5")
     check((try? MCPCommand(Data(#"{"tool":"visor_settings","arguments":{"intervalMinutes":5}}"#.utf8)))
           == .visorSettings(MCPVisorSettings(intervalMinutes: 5)), "5 is")
@@ -211,6 +214,12 @@ func test_mcp_socket_answers_busy_and_drops_slow_clients() {
     let (busy, fast) = send()
     check(busy.contains(MCPWire.busy), "over the cap, a call hears busy, got \(busy)")
     check(fast < 1, "at once, took \(fast) s")
+    // Live test: a caller that writes after the busy app hung up got a send error, not "busy".
+    let late = try! MCPWire.connect(to: socket, timeout: 3)
+    Thread.sleep(forTimeInterval: 0.3)
+    let lateReply = (try? MCPWire.exchange(Data(#"{"tool":"visor_status"}"#.utf8), late)).map { String(decoding: $0, as: UTF8.self) }
+    close(late)
+    check(lateReply?.contains(MCPWire.busy) == true, "a call written after the hang-up still hears busy, got \(String(describing: lateReply))")
     idle.forEach { close($0) }
 
     // A client trickling one byte every 0.2 s is cut off at the deadline, not kept for good.

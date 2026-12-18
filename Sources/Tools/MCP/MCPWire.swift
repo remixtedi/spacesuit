@@ -60,7 +60,8 @@ enum MCPTool: String, CaseIterable, Sendable {
         case .approvePictures:
             return "Approves the named pictures waiting in the wallpapers folder (names from visor_status), so Visor may show them."
         case .trashPictures:
-            return "Moves pictures waiting for approval (names from visor_status) to the Trash."
+            return "Moves pictures that add_pictures added and that wait for approval (names from visor_status) to the Trash. "
+                + "Other pictures only the user can trash."
         case .addPictures:
             return "Copies picture files (JPEG, PNG or HEIC up to 200 MB, by absolute path) into the wallpapers folder. "
                 + "With onlyApprovedPictures on they then wait for approve_pictures. The reply lists files it skipped."
@@ -273,20 +274,34 @@ enum MCPWire {
 
     /// Sends one request line and returns the app's reply line. Throws `notRunning` when no app listens.
     static func send(_ request: Data, to socket: URL, timeout: TimeInterval = 15) throws -> Data {
+        let fd = try connect(to: socket, timeout: timeout)
+        defer { close(fd) }
+        return try exchange(request, fd)
+    }
+
+    /// A connection to the app's socket. Throws `notRunning` when no app listens.
+    static func connect(to socket: URL, timeout: TimeInterval) throws -> Int32 {
         var addr = try address(socket)
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw Failure("Couldn't open a socket (errno \(errno)).") }
-        defer { close(fd) }
         setTimeout(fd, timeout)
         let connected = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
         // No socket file (MCP off, or the app never ran) or nobody listening (the app quit).
-        guard connected == 0 else { throw Failure(notRunning) }
-        guard writeAll(fd, request + Data("\n".utf8)) else { throw Failure("Couldn't send the request to Spacesuit.") }
-        guard let reply = readLine(fd) else { throw Failure("Spacesuit didn't answer in time.") }
+        guard connected == 0 else { close(fd); throw Failure(notRunning) }
+        return fd
+    }
+
+    /// Sends one request line on `fd` and returns the reply line.
+    static func exchange(_ request: Data, _ fd: Int32) throws -> Data {
+        // A busy app answers and hangs up without reading, so the write can fail with that answer waiting.
+        let sent = writeAll(fd, request + Data("\n".utf8))
+        guard let reply = readLine(fd) else {
+            throw Failure(sent ? "Spacesuit didn't answer in time." : "Couldn't send the request to Spacesuit.")
+        }
         return reply
     }
 
