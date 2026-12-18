@@ -61,6 +61,12 @@ struct GeneralPane: View {
                 }
             }
 
+            SettingsGroup(title: "AI agents") {
+                SettingsRow(title: "Allow AI agents (MCP)", caption: state.mcp.error ?? Self.mcpCaption) {
+                    Switch(isOn: Bindable(state.mcp).enabled)
+                }
+            }
+
             SettingsGroup(title: "Privacy") {
                 SettingsRow(title: "Share anonymous usage count",
                             caption: "Once a day, sends a random ID and nothing else, so the developer can count how many people use Spacesuit.") {
@@ -76,6 +82,9 @@ struct GeneralPane: View {
             state.comms.refreshMicrophoneAuthorizationStatus()
         }
     }
+
+    private static let mcpCaption = "Lets AI apps such as Claude Code switch desktops, check Comms and change the "
+        + "wallpaper. They can't approve pictures or change settings. Stays on this Mac: no network."
 
     private var loginCaption: String {
         if let loginError { return "Couldn't change it: \(loginError)" }

@@ -5,7 +5,8 @@
 #   scripts/build.sh --install    build the app, copy it to /Applications (or $INSTALL_DIR)
 #                                 and open it, quitting a running copy first
 #   scripts/build.sh --test [name]  build and run the unit tests (only those whose name
-#                                 contains `name`, if given), then the repo checks below
+#                                 contains `name`, if given), then the repo checks below and
+#                                 a stdio check of the MCP helper (mcp/)
 #   scripts/build.sh --snapshot   build build/Snapshot.app, which renders every pane to
 #                                 PNGs in $SPACESUIT_SNAPSHOT_DIR and quits (dev only)
 # Neither --test nor --snapshot rebuilds build/Spacesuit.app.
@@ -14,6 +15,9 @@ cd "$(dirname "$0")/.."
 
 # SkyLight (private) only at link time: on the compiler path it hides public modules such as QuickLook's.
 SWIFTC=(swiftc -O -swift-version 5 -Xlinker -F/System/Library/PrivateFrameworks -framework SkyLight -target "$(uname -m)-apple-macos26.0")
+# The MCP helper (mcp/), which AI apps start. A SwiftPM package because it uses the MCP Swift SDK;
+# the app itself stays one swiftc call with no dependencies. The first build fetches the SDK.
+MCP_BUILD=(swift build --package-path mcp -c release --product spacesuit-mcp --triple "$(uname -m)-apple-macos26.0")
 mkdir -p build
 # What Resources/AppIcon.icns is drawn from.
 icon_source_hash() { cat Sources/App/Helmet.swift Sources/App/Theme.swift scripts/make-icon.swift | shasum -a 256 | cut -d' ' -f1; }
@@ -54,6 +58,10 @@ if [ "${1:-}" = "--test" ]; then
             fail "search entry \"$title\" has no setting on the $pane page"
     done <<< "$entries"
     echo "search entries all point at settings on their page ($(wc -l <<< "$entries" | tr -d ' '))"
+    # The helper over stdio, as an AI app starts it, pointed at a socket nobody listens on.
+    "${MCP_BUILD[@]}" -q
+    swiftc -parse-as-library scripts/mcp-check.swift Sources/Tools/MCP/MCPWire.swift -o build/mcp-check
+    SPACESUIT_MCP_SOCKET="$PWD/build/no-app.sock" build/mcp-check "$("${MCP_BUILD[@]}" --show-bin-path)/spacesuit-mcp"
     exit 0
 fi
 
@@ -85,6 +93,11 @@ echo "$PWD/$INTENTS/Spacesuit.swiftconstvalues" > "$INTENTS/constvalues.txt"
     --binary-file "$APP/Contents/MacOS/Spacesuit" --source-file-list "$INTENTS/sources.txt" \
     --swift-const-vals-list "$INTENTS/constvalues.txt" --force > "$INTENTS/processor.log" 2>&1 ||
     { cat "$INTENTS/processor.log"; echo "FAIL appintentsmetadataprocessor"; exit 1; }
+if [ "${1:-}" != "--snapshot" ]; then
+    "${MCP_BUILD[@]}"
+    cp "$("${MCP_BUILD[@]}" --show-bin-path)/spacesuit-mcp" "$APP/Contents/MacOS/"
+    strip -x "$APP/Contents/MacOS/spacesuit-mcp" # local symbols only; halves its size
+fi
 for intent in EngageHighStereoIntent ReleaseHighStereoIntent CommsStatusIntent; do
     grep -q "\"$intent\"" "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata" ||
         { echo "FAIL Shortcuts action $intent is missing from Metadata.appintents"; exit 1; }
@@ -129,7 +142,14 @@ cat > "$ENTITLEMENTS" <<PLIST
 </dict>
 </plist>
 PLIST
+HELPER="$APP/Contents/MacOS/spacesuit-mcp"
+# Nested code is signed first, with the same identity and hardened runtime; it needs no entitlements.
+if [ -f "$HELPER" ]; then
+    codesign --force --options runtime ${TIMESTAMP} --identifier "$BUNDLE_ID.mcp" --sign "${IDENTITY:--}" "$HELPER"
+    [[ "$(codesign -dv "$HELPER" 2>&1)" == *"flags="*"runtime)"* ]] || { echo "FAIL $HELPER is not signed with the hardened runtime"; exit 1; }
+fi
 codesign --force --options runtime --entitlements "$ENTITLEMENTS" ${TIMESTAMP} --sign "${IDENTITY:--}" "$APP"
+codesign --verify --strict "$APP" || { echo "FAIL $APP does not verify"; exit 1; }
 [[ "$(codesign -dv "$APP" 2>&1)" == *"flags="*"runtime)"* ]] || { echo "FAIL $APP is not signed with the hardened runtime"; exit 1; }
 codesign -d --entitlements - "$APP" 2>/dev/null | grep -q device.audio-input || { echo "FAIL $APP is missing the audio-input entitlement"; exit 1; }
 echo "Built $APP (signed: ${IDENTITY:-ad-hoc})"

@@ -233,6 +233,16 @@ final class Comms {
         if !isEnabled { isEnabled = true }
     }
 
+    /// Turns Comms on for the Shortcuts action and AI agents, and returns where it landed: switching
+    /// takes about a second, and "Switching…" would tell the caller nothing.
+    func engageHighStereo() async throws -> String {
+        isEnabled = true
+        for _ in 0..<50 where state == .enabling || state.isTransitioning {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return state.badgeText
+    }
+
     var prewarmMic: Bool {
         didSet {
             defaults.set(prewarmMic, forKey: Keys.prewarmMic)

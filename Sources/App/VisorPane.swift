@@ -48,7 +48,7 @@ struct VisorPane: View {
                 if FileManager.default.fileExists(atPath: WallpaperStore.backup.path) {
                     SettingsRow(title: "Previous wallpaper",
                                 caption: "Puts back the pictures you had before Visor, per display and Space, and turns Visor off.") {
-                        Button("Restore", action: model.restore).controlSize(.small)
+                        Button("Restore") { model.restore() }.controlSize(.small)
                     }
                 }
             }
@@ -111,7 +111,7 @@ private struct NowShowing: View {
                 }
             }
             Spacer(minLength: 8)
-            Button(action: model.next) {
+            Button(action: { model.next() }) {
                 HStack(spacing: 8) {
                     Text("Next Wallpaper")
                     Text("⌘N").foregroundStyle(Theme.textTertiary)

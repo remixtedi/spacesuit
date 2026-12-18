@@ -12,8 +12,10 @@ Thanks for helping. Bug reports, fixes, new tools and design ideas are all welco
 
 ## Set up
 
-You need macOS 26 or newer and the Xcode Command Line Tools (`xcode-select --install`). No Xcode project
-and no package manager: everything builds with `swiftc` through one script.
+You need macOS 26 or newer and the Xcode Command Line Tools (`xcode-select --install`). No Xcode project:
+everything builds through one script. The app is one `swiftc` call with no dependencies. The MCP helper in
+`mcp/` is a small SwiftPM package that uses the MCP Swift SDK; the script builds it too, and its first
+build downloads the SDK.
 
 ```sh
 git clone https://github.com/remixtedi/spacesuit.git
@@ -32,6 +34,8 @@ ad-hoc and macOS drops the permission after each rebuild. Reset it with
 ```
 Sources/App/        SwiftUI: menu bar, settings window, one *Pane.swift per page
 Sources/Tools/      tool logic, no UI. Compiled into the tests too, so it must not use Sources/App
+mcp/                spacesuit-mcp, the stdio MCP helper. Its MCPWire.swift is a symlink to
+                    Sources/Tools/MCP/MCPWire.swift, which the app and the helper share
 tests/              plain-assert tests; tests/main.swift lists them all
 scripts/            build.sh, make-icon.sh
 ```
@@ -56,7 +60,10 @@ scripts/            build.sh, make-icon.sh
 - **Hardened runtime:** the app must stay signed with the hardened runtime. `build.sh` fails if it isn't.
 - **Tests stay off the real system:** the test build points home paths into a temp folder and stops
   if a test changes the real Ctrl+arrow shortcuts or sends a usage signal.
-- **Settings keys** start with the tool's name (`jetpack.`, `visor.`, `comms.`, `usage.`).
+- **MCP helper:** `--test` builds `mcp/` and talks to the helper over stdio, checking its tool list and
+  that every tool says so when Spacesuit isn't running. A new tool goes in `MCPTool` (MCPWire.swift) and
+  `MCPCommand` (MCP.swift). Never expose approving Visor pictures or other settings to agents.
+- **Settings keys** start with the tool's name (`jetpack.`, `visor.`, `comms.`, `usage.`, `mcp.`).
 - **App icon:** after changing `Sources/App/Helmet.swift`, run `scripts/make-icon.sh` and commit `Resources/`.
 
 ### Things to be careful with

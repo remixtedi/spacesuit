@@ -102,8 +102,9 @@ final class Visor {
     /// (network, iCloud) must not stall the app, whose swipe event tap runs on it.
     static let work = DispatchQueue(label: "Visor")
 
-    func next() {
-        guard !changing else { return }
+    /// `done` runs on the main thread once the picture changed or the change failed.
+    func next(then done: (() -> Void)? = nil) {
+        guard !changing else { done?(); return }
         changing = true
         let folder = folder, shuffle = shuffle, current = current
         let approvedOnly = approvedOnly, approvals = approvals
@@ -129,12 +130,13 @@ final class Visor {
                 error = failure
                 // Also after a failure: an empty folder must not stop rotation for good.
                 if rotating { schedule() }
+                done?()
             }
         }
     }
 
     /// Puts back the wallpaper setup from before Visor's first change, and turns Visor off.
-    func restore() {
+    func restore(then done: (() -> Void)? = nil) {
         rotating = false
         Self.work.async {
             let failure: String?
@@ -143,6 +145,7 @@ final class Visor {
             DispatchQueue.main.async { [weak self] in
                 self?.error = failure
                 self?.current = WallpaperStore.currentImage()
+                done?()
             }
         }
     }
@@ -152,8 +155,8 @@ final class Visor {
     }
 
     /// Lists the pictures waiting for approval again (the folder may have changed in Finder).
-    func refreshPending() {
-        onWork("") { _, _ in }
+    func refreshPending(then done: (() -> Void)? = nil) {
+        onWork("", then: done) { _, _ in }
     }
 
     func trash(_ picture: URL) {
@@ -196,7 +199,8 @@ final class Visor {
     }
 
     /// Runs `change` on `work` (approvals live there), then lists the pictures still waiting.
-    private func onWork(_ failureMessage: String, _ change: @escaping (URL, Approvals) throws -> Void) {
+    private func onWork(_ failureMessage: String, then done: (() -> Void)? = nil,
+                        _ change: @escaping (URL, Approvals) throws -> Void) {
         let folder = folder, approvedOnly = approvedOnly, approvals = approvals
         Self.work.async {
             var failure: String?
@@ -205,6 +209,7 @@ final class Visor {
             DispatchQueue.main.async { [weak self] in
                 self?.pending = pending
                 if let failure { self?.error = failure }
+                done?()
             }
         }
     }

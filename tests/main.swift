@@ -43,6 +43,11 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_wallhaven_discard_preview_deletes_its_files", test_wallhaven_discard_preview_deletes_its_files),
     ("test_wallhaven_session_keeps_no_identifiers", test_wallhaven_session_keeps_no_identifiers),
     ("test_wallhaven_refuses_redirects_off_wallhaven", test_wallhaven_refuses_redirects_off_wallhaven),
+    // MCP
+    ("test_mcp_request_encodes_flat_and_round_trips", test_mcp_request_encodes_flat_and_round_trips),
+    ("test_mcp_tools_map_to_commands", test_mcp_tools_map_to_commands),
+    ("test_mcp_catalog_is_valid", test_mcp_catalog_is_valid),
+    ("test_mcp_socket_exists_only_while_on_and_is_private", test_mcp_socket_exists_only_while_on_and_is_private),
     // Usage
     ("test_usage_signal_carries_only_the_random_id", test_usage_signal_carries_only_the_random_id),
     ("test_usage_day_is_the_utc_calendar_day", test_usage_day_is_the_utc_calendar_day),

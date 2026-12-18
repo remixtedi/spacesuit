@@ -35,6 +35,37 @@ in the background so dictation starts without the usual delay. Pick a preset (Ba
 Battery Saver) or set each option yourself. A setup guide opens the first time you turn Comms on, and
 **Setup guide** on the Comms page shows it again.
 
+## Use with AI agents (MCP)
+
+AI apps that speak the [Model Context Protocol](https://modelcontextprotocol.io), such as Claude Code, can
+use Spacesuit's tools. This is off until you turn on **Allow AI agents (MCP)** in Settings › General. Then add
+Spacesuit to the AI app. For Claude Code:
+
+```sh
+claude mcp add spacesuit -- /Applications/Spacesuit.app/Contents/MacOS/spacesuit-mcp
+```
+
+| Tool | What it does |
+| --- | --- |
+| `list_desktops` | Lists the desktops on each display and which one is showing. Read-only. |
+| `switch_desktop` | Switches to a desktop by its number, or one step left or right. Needs Jetpack on. |
+| `comms_status` | Says what Comms is doing with the AirPods. Read-only. |
+| `engage_high_stereo`, `release_high_stereo` | Turn Comms on or off, like the Shortcuts actions. |
+| `visor_status` | Says whether Visor rotates, which picture is showing and how many wait for approval. Read-only. |
+| `next_wallpaper` | Shows the next picture. |
+| `restore_wallpaper` | Puts back your wallpapers from before Visor and turns rotation off. |
+
+Agents can't approve or trash pictures and can't change any other setting. Approving a picture stays your
+call.
+
+The AI app starts `spacesuit-mcp`, a small helper inside Spacesuit.app, and talks to it over stdin and
+stdout. The helper passes each call to the running Spacesuit through a socket in
+`~/Library/Application Support/Spacesuit/MCP/` that only your user account can open, so the work and the
+permissions stay with Spacesuit. Nothing listens on the network. While Spacesuit isn't running or the switch
+is off there is no socket, and every tool answers with an error that says so. The helper is built with the
+[MCP Swift SDK](https://github.com/modelcontextprotocol/swift-sdk) (licences in [NOTICE](NOTICE)); the app
+itself has no dependencies.
+
 ## Requirements
 
 - macOS 26 or newer (Jetpack's switching needs 26.6+)
@@ -48,6 +79,7 @@ scripts/build.sh --test      # unit tests
 scripts/build.sh --install   # build, copy to /Applications and open it
 ```
 
+The first build downloads the MCP Swift SDK for the helper in `mcp/`; later builds work offline.
 `--install` quits a running Spacesuit first, replaces `/Applications/Spacesuit.app` and opens the new one.
 Set `INSTALL_DIR` to install somewhere else, for example `INSTALL_DIR=~/Applications`. To try a build
 without installing it, run `open build/Spacesuit.app`.
@@ -108,6 +140,7 @@ xcrun stapler staple build/Spacesuit.app
 ```
 Sources/App/        SwiftUI: menu bar, settings window, panes, theme
 Sources/Tools/      tool logic, no UI (compiled into the tests too)
+mcp/                spacesuit-mcp, the MCP helper (SwiftPM; shares Sources/Tools/MCP/MCPWire.swift)
 tests/              plain-assert tests, run by scripts/build.sh --test
 ```
 

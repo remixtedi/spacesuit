@@ -306,6 +306,8 @@ enum SearchIndex {
         SearchItem(title: "Accessibility", location: "General › Permissions", pane: .general, keywords: "permission privacy"),
         SearchItem(title: "Wallpaper settings file", location: "General › Permissions", pane: .general),
         SearchItem(title: "Microphone", location: "General › Permissions", pane: .general, keywords: "permission privacy mic"),
+        SearchItem(title: "Allow AI agents (MCP)", location: "General › AI agents", pane: .general,
+                   keywords: "mcp claude agent automation model context protocol"),
         SearchItem(title: "Share anonymous usage count", location: "General › Privacy", pane: .general,
                    keywords: "telemetry analytics statistics network internet"),
     ]

@@ -140,14 +140,30 @@ func desktopStrip() -> DesktopStrip? {
           let display = displays.first(where: { ($0["Display Identifier"] as? String) == info.display }),
           let spaces = display["Spaces"] as? [[String: Any]]
     else { return nil }
+    return DesktopStrip(names: desktopNames(spaces), current: info.currentIndex, displayName: screenName(uuid: info.display))
+}
+
+/// Every display's Spaces, each with the one showing on it (for AI agents' list_desktops).
+func desktopStrips() -> [DesktopStrip] {
+    let displays = SLSCopyManagedDisplaySpaces(cid)?.takeRetainedValue() as? [[String: Any]] ?? []
+    return displays.compactMap { display in
+        guard let spaces = display["Spaces"] as? [[String: Any]],
+              let current = ((display["Current Space"] as? [String: Any])?["id64"] as? NSNumber)?.uint64Value,
+              let index = spaces.firstIndex(where: { ($0["id64"] as? NSNumber)?.uint64Value == current })
+        else { return nil }
+        return DesktopStrip(names: desktopNames(spaces), current: index,
+                            displayName: screenName(uuid: display["Display Identifier"] as? String))
+    }
+}
+
+private func desktopNames(_ spaces: [[String: Any]]) -> [String] {
     var desktop = 0
-    let names = spaces.map { space -> String in
+    return spaces.map { space -> String in
         // type 0 is a desktop, 4 a full-screen app.
         guard (space["type"] as? Int ?? 0) == 0 else { return "Full Screen" }
         desktop += 1
         return "Desktop \(desktop)"
     }
-    return DesktopStrip(names: names, current: info.currentIndex, displayName: screenName(uuid: info.display))
 }
 
 // "Main" is the identifier when all displays share one set of Spaces.
