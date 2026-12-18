@@ -61,7 +61,10 @@ if [ "${1:-}" = "--test" ]; then
     # The helper over stdio, as an AI app starts it, pointed at a socket nobody listens on.
     "${MCP_BUILD[@]}" -q
     swiftc -parse-as-library scripts/mcp-check.swift Sources/Tools/MCP/MCPWire.swift -o build/mcp-check
-    SPACESUIT_MCP_SOCKET="$PWD/build/no-app.sock" build/mcp-check "$("${MCP_BUILD[@]}" --show-bin-path)/spacesuit-mcp"
+    # A short path: macOS caps socket paths at 104 bytes, and a deep checkout would exceed it.
+    sock_dir=$(mktemp -d /tmp/spacesuit-mcp.XXXXXX)
+    SPACESUIT_MCP_SOCKET="$sock_dir/no-app.sock" build/mcp-check "$("${MCP_BUILD[@]}" --show-bin-path)/spacesuit-mcp"
+    rmdir "$sock_dir"
     exit 0
 fi
 
@@ -76,6 +79,8 @@ fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+# Apache-2.0 requires shipping the licence and the packages' NOTICE texts with the helper binary.
+cp -R NOTICE LICENSE LICENSES "$APP/Contents/Resources/"
 # Whole-module, so the compiler writes one const-values file for the App Intents metadata below.
 INTENTS=build/intents
 rm -rf "$INTENTS" && mkdir -p "$INTENTS"
