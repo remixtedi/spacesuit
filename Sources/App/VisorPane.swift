@@ -51,7 +51,7 @@ struct VisorPane: View {
                 }
                 SettingsRow(title: "Only use approved pictures",
                             caption: "Files that appear in the folder some other way wait for your approval.") {
-                    Switch(isOn: $model.approvedOnly)
+                    Switch(isOn: Binding(get: { model.approvedOnly }, set: model.setApprovedOnly))
                 }
                 SettingsRow(title: "Add pictures", caption: "Copies pictures into your wallpapers folder and approves them.") {
                     Button("Add…", action: addPictures).controlSize(.small)
@@ -92,7 +92,7 @@ struct VisorPane: View {
         panel.canCreateDirectories = true
         panel.directoryURL = model.folder
         panel.prompt = "Use Folder"
-        if panel.runModal() == .OK, let url = panel.url { model.folder = url }
+        if panel.runModal() == .OK, let url = panel.url { model.choose(folder: url) }
     }
 }
 

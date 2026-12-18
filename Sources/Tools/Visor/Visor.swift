@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import Observation
 
 // Visor inside Spacesuit: rotates one wallpaper across every Space and display.
@@ -26,21 +27,28 @@ final class Visor {
     var shuffle: Bool {
         didSet { defaults.set(shuffle, forKey: "visor.shuffle") }
     }
+    /// Setting it approves nothing: an agent pointing Visor at a folder mustn't approve what's
+    /// in it. The settings page uses `choose(folder:)`, which does.
     var folder: URL {
-        didSet {
-            defaults.set(folder.path, forKey: "visor.folder")
-            // Choosing a folder in Spacesuit approves what's in it, like turning approval on.
-            if approvedOnly { approveAll() }
-        }
+        didSet { defaults.set(folder.path, forKey: "visor.folder"); refreshPending() }
     }
     /// Only pictures approved in Spacesuit rotate; files that appear in the folder some other
     /// way wait in `pending` until the user approves or trashes them.
+    /// Setting it approves nothing either; the settings page uses `setApprovedOnly(_:)`.
     var approvedOnly: Bool {
-        didSet {
-            defaults.set(approvedOnly, forKey: "visor.approvedOnly")
-            // Turning it on approves what's there now, so a working rotation doesn't stop.
-            if approvedOnly { approveAll() } else { refreshPending() }
-        }
+        didSet { defaults.set(approvedOnly, forKey: "visor.approvedOnly"); refreshPending() }
+    }
+
+    /// The settings page's folder choice: what the user picked is approved, as picking it says so.
+    func choose(folder: URL) {
+        self.folder = folder
+        if approvedOnly { approveAll() }
+    }
+
+    /// The settings page's switch: turning it on approves what's there now, so a working rotation doesn't stop.
+    func setApprovedOnly(_ on: Bool) {
+        approvedOnly = on
+        if on { approveAll() }
     }
     /// Pictures in the folder waiting for approval (empty while approval is off).
     private(set) var pending: [URL] = []
@@ -168,19 +176,31 @@ final class Visor {
         }
     }
 
-    /// Copies `pictures` into the folder and approves them. Files that aren't JPEG, PNG or
-    /// HEIC are skipped; pictures already in the folder are approved where they are.
-    func add(_ pictures: [URL], then done: ((String?) -> Void)? = nil) {
+    /// Copies `pictures` into the folder and, if `approving`, approves them. Files `canAdd`
+    /// refuses are skipped; pictures already in the folder stay where they are.
+    func add(_ pictures: [URL], approving: Bool = true, then done: ((String?) -> Void)? = nil) {
         onWork("Couldn't add the pictures", then: done) { folder, approvals in
-            try approvals.approve(try Self.copy(pictures, into: folder))
+            let copied = try Self.copy(pictures, into: folder)
+            if approving { try approvals.approve(copied) }
         }
+    }
+
+    static let maxPictureBytes = 200 * 1024 * 1024
+
+    /// A real JPEG, PNG or HEIC file (not a link) of at most `maxPictureBytes` that ImageIO can read.
+    static func canAdd(_ picture: URL) -> Bool {
+        guard WallpaperStore.imageExtensions.contains(picture.pathExtension.lowercased()),
+              let size = (try? picture.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= maxPictureBytes,
+              WallpaperStore.looksLikeImage(picture),
+              let source = CGImageSourceCreateWithURL(picture as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return false }
+        return (properties[kCGImagePropertyPixelWidth] as? Int ?? 0) > 0
     }
 
     static func copy(_ pictures: [URL], into folder: URL) throws -> [URL] {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return try pictures.filter {
-            WallpaperStore.imageExtensions.contains($0.pathExtension.lowercased()) && WallpaperStore.looksLikeImage($0)
-        }.map { picture in
+        return try pictures.filter(canAdd).map { picture in
             if picture.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL { return picture }
             // Never overwrite: "dusk.jpg" becomes "dusk 2.jpg" if the name is taken.
             let base = picture.deletingPathExtension().lastPathComponent, ext = picture.pathExtension

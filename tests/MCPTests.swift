@@ -26,6 +26,17 @@ func test_mcp_requests_check_argument_names_and_types() {
     check(failure(mcpLine("visor_settings", ["shuffle": "yes"]))
           == "visor_settings: shuffle has the wrong type; see the tool's input schema.", "wrong types are refused")
     check(failure(mcpLine("jetpack_settings", ["on": 1])) != nil, "a number is not a boolean")
+    // Raw text: JSONSerialization would write a Swift 5.0 as 5.
+    check(failure(Data(#"{"tool":"visor_settings","arguments":{"intervalMinutes":5.0}}"#.utf8))
+          == "visor_settings: intervalMinutes must be a whole number.", "5.0 is not a whole number to the schema")
+    check(failure(Data(#"{"tool":"switch_desktop","arguments":{"index":1.5}}"#.utf8)) != nil, "nor is 1.5")
+    check((try? MCPCommand(Data(#"{"tool":"visor_settings","arguments":{"intervalMinutes":5}}"#.utf8)))
+          == .visorSettings(MCPVisorSettings(intervalMinutes: 5)), "5 is")
+    for bad in [[1] as Any, "x"] {
+        check(failure(try! JSONSerialization.data(withJSONObject: ["tool": "visor_settings", "arguments": bad]))
+              == "visor_settings: arguments must be an object.", "arguments must be an object, not \(bad)")
+    }
+    check(failure(Data(#"{"tool":"visor_status","arguments":null}"#.utf8)) == nil, "null arguments are no arguments")
     // Every key a schema lists is a field the app decodes, or the app would accept it and do nothing.
     func fields(_ value: Any) -> Set<String> { Set(Mirror(reflecting: value).children.compactMap(\.label)) }
     check(MCPTool.switchDesktop.argumentNames == fields(MCPSwitchArguments()), "switch_desktop schema matches")
@@ -74,7 +85,8 @@ func test_mcp_tools_map_to_commands() {
     check(command("visor_settings", ["intervalMinutes": 10081]) == nil, "at most a week")
     check(command("visor_settings", ["folder": "Pictures"]) == nil, "the folder is an absolute path")
 
-    check(command("approve_pictures") == .approvePictures(nil), "approve all")
+    check(command("approve_pictures") == nil && command("approve_pictures", ["names": []]) == nil,
+          "no approve-all: an agent names each picture")
     check(command("approve_pictures", ["names": ["a.jpg"]]) == .approvePictures(["a.jpg"]), "approve some")
     check(command("trash_pictures", ["names": ["a.jpg"]]) == .trashPictures(["a.jpg"]), "trash")
     check(command("trash_pictures") == nil && command("trash_pictures", ["names": []]) == nil, "trash needs names")
@@ -92,7 +104,7 @@ func test_mcp_tools_map_to_commands() {
     check(allowed(.commsSettings, "pauseWhenIdle") == MCPCommand.idleChoices, "idle schema matches, got \(MCPCommand.idleChoices)")
     check(allowed(.commsSettings, "preset") == CommsPreset.allCases.map(\.rawValue), "preset schema matches")
 
-    let needArguments: Set<MCPTool> = [.switchDesktop, .trashPictures, .addPictures]
+    let needArguments: Set<MCPTool> = [.switchDesktop, .approvePictures, .trashPictures, .addPictures]
     check(MCPTool.allCases.allSatisfy { needArguments.contains($0) || command($0.rawValue) != nil }, "every tool maps to a command")
 }
 
@@ -162,4 +174,60 @@ func test_mcp_socket_exists_only_while_on_and_is_private() {
     mcp.stop()
     check(!FileManager.default.fileExists(atPath: socket.path), "quitting removes the socket")
     UserDefaults.standard.removeObject(forKey: MCP.enabledKey)
+}
+
+/// Live test: 200 connections that never sent a line held every serving thread, so a real call
+/// took 15 s. Now at most `maxClients` are served, the rest hear "busy" at once, and a client
+/// gets `deadline` seconds for its whole line, however slowly it trickles bytes.
+func test_mcp_socket_answers_busy_and_drops_slow_clients() {
+    let dir = URL(fileURLWithPath: "/tmp/ss-flood-\(getpid())")
+    let socket = dir.appendingPathComponent("s.sock")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let server = try! MCPSocketServer(socket: socket, maxClients: 3, deadline: 0.5) { _ in Data(#"{"result":{}}"#.utf8) }
+    defer { server.stop() }
+    func connect() -> Int32 {
+        var addr = try! MCPWire.address(socket)
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+        MCPWire.setTimeout(fd, 3)
+        return fd
+    }
+    // The handler runs on the main actor, so calls go out from another thread while this one pumps.
+    func send() -> (String, TimeInterval) {
+        var reply: (String, TimeInterval)?
+        DispatchQueue.global().async {
+            let start = Date()
+            let text = (try? MCPWire.send(Data(#"{"tool":"visor_status"}"#.utf8), to: socket, timeout: 3))
+                .map { String(decoding: $0, as: UTF8.self) } ?? "no reply"
+            DispatchQueue.main.async { reply = (text, Date().timeIntervalSince(start)) }
+        }
+        while reply == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        return reply!
+    }
+
+    let idle = (0..<10).map { _ in connect() } // connect, send nothing
+    Thread.sleep(forTimeInterval: 0.1)
+    let (busy, fast) = send()
+    check(busy.contains(MCPWire.busy), "over the cap, a call hears busy, got \(busy)")
+    check(fast < 1, "at once, took \(fast) s")
+    idle.forEach { close($0) }
+
+    // A client trickling one byte every 0.2 s is cut off at the deadline, not kept for good.
+    let slow = connect()
+    let start = Date()
+    var cut = false
+    for byte in #"{"tool":"visor_status""#.utf8 {
+        var b = byte
+        if write(slow, &b, 1) <= 0 { cut = true; break }
+        Thread.sleep(forTimeInterval: 0.2)
+        if Date().timeIntervalSince(start) > 3 { break }
+    }
+    var buffer = [UInt8](repeating: 0, count: 64)
+    cut = cut || read(slow, &buffer, buffer.count) <= 0
+    close(slow)
+    check(cut && Date().timeIntervalSince(start) < 3, "the trickler was dropped near the deadline")
+
+    let (answer, _) = send()
+    check(answer == #"{"result":{}}"#, "after the flood, calls are answered again, got \(answer)")
 }

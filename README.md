@@ -80,8 +80,16 @@ For Claude Desktop, add this to `~/Library/Application Support/Claude/claude_des
 
 Agents can change every setting on the Jetpack, Comms and Visor pages, and the page shows each change at once.
 They can't change Settings › General, and they can't turn Wallhaven downloads on: that needs you to accept
-wallhaven.cc's terms in Spacesuit. With **Only use approved pictures** on, remember that an agent can now
-approve pictures too.
+wallhaven.cc's terms in Spacesuit.
+
+- **Approving pictures:** an agent approves pictures only by name, one call per choice. Pointing Visor at a
+  folder, turning **Only use approved pictures** on or adding pictures approves nothing when an agent does it
+  (it does when you do it on the Visor page). With that switch on, an agent can still approve what it names.
+- **No permission prompts:** agents can't do anything that would make macOS ask you for a permission. Visor's
+  folder can't be in Desktop, Documents, Downloads, iCloud Drive, `~/Library` or an external volume, and
+  pictures can't be added from there. Instant Mic, AirPods notifications and Jetpack can't be turned on until
+  you've allowed the microphone, notifications or Accessibility.
+- **Added pictures** must be real JPEG, PNG or HEIC files of at most 200 MB; the reply lists what was skipped.
 
 The AI app starts `spacesuit-mcp`, a small helper inside Spacesuit.app, and talks to it over stdin and
 stdout. The helper passes each call to the running Spacesuit through a socket in

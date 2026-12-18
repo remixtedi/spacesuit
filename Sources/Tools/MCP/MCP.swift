@@ -13,8 +13,7 @@ enum MCPCommand: Equatable {
     case listDesktops, switchDesktop(Target), jetpackSettings(MCPJetpackSettings)
     case commsStatus, engageHighStereo, releaseHighStereo, commsSettings(MCPCommsSettings)
     case visorStatus, nextWallpaper, restoreWallpaper, visorSettings(MCPVisorSettings)
-    /// nil: every picture waiting for approval.
-    case approvePictures([String]?), trashPictures([String]), addPictures([String])
+    case approvePictures([String]), trashPictures([String]), addPictures([String])
 
     /// In JetpackSpeed's order, so a speed's rawValue is its index.
     static let speeds = JetpackSpeed.allCases.map { $0.label.lowercased() }
@@ -27,7 +26,17 @@ enum MCPCommand: Equatable {
               let name = object["tool"] as? String
         else { throw MCPWire.Failure("Spacesuit couldn't read the request.") }
         guard let tool = MCPTool(rawValue: name) else { throw MCPWire.Failure("Unknown tool: \(name)") }
+        guard object["arguments"] == nil || object["arguments"] is NSNull || object["arguments"] is [String: Any] else {
+            throw MCPWire.Failure("\(name): arguments must be an object.")
+        }
         let arguments = object["arguments"] as? [String: Any] ?? [:]
+        // JSONDecoder reads 5.0 as the integer 5; the schema says whole numbers only.
+        for (key, type) in tool.argumentTypes where type == "integer" {
+            if let number = arguments[key] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+               CFNumberIsFloatType(number) {
+                throw MCPWire.Failure("\(name): \(key) must be a whole number.")
+            }
+        }
         let unknown = Set(arguments.keys).subtracting(tool.argumentNames)
         guard unknown.isEmpty else {
             let takes = tool.argumentNames.isEmpty ? "no arguments" : tool.argumentNames.sorted().joined(separator: ", ")
@@ -83,7 +92,11 @@ enum MCPCommand: Equatable {
             }
             self = .visorSettings(settings)
         case .approvePictures:
-            self = .approvePictures(try decode(MCPPictureArguments.self).names)
+            // Names only: approving everything at once would let an agent wave through what it never looked at.
+            guard let names = try decode(MCPPictureArguments.self).names, !names.isEmpty else {
+                throw MCPWire.Failure("Give names: the pictures to approve, from visor_status' waiting list.")
+            }
+            self = .approvePictures(names)
         case .trashPictures:
             guard let names = try decode(MCPPictureArguments.self).names, !names.isEmpty else {
                 throw MCPWire.Failure("Give names: the pictures to move to the Trash, from visor_status' waiting list.")
@@ -171,8 +184,24 @@ final class MCPSocketServer {
     let socket: URL
     private let fd: Int32
     private let source: DispatchSourceRead
+    /// Connections being served. Capped, so clients that connect and never finish a line can't use
+    /// up the threads that answer everyone else; the ones over the cap are told Spacesuit is busy.
+    private let open = Counter()
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func take(max: Int) -> Bool {
+            lock.withLock {
+                guard count < max else { return false }
+                count += 1
+                return true
+            }
+        }
+        func release() { lock.withLock { count -= 1 } }
+    }
 
-    init(socket: URL, handle: @escaping @MainActor (Data) async -> Data) throws {
+    /// `deadline`: seconds a client has to send its whole request line.
+    init(socket: URL, maxClients: Int = 16, deadline: TimeInterval = 5, handle: @escaping @MainActor (Data) async -> Data) throws {
         self.socket = socket
         let dir = socket.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -185,7 +214,7 @@ final class MCPSocketServer {
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard bound == 0, chmod(socket.path, 0o600) == 0, listen(fd, 8) == 0 else {
+        guard bound == 0, chmod(socket.path, 0o600) == 0, listen(fd, 64) == 0 else {
             let code = errno
             close(fd)
             unlink(socket.path)
@@ -195,10 +224,20 @@ final class MCPSocketServer {
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
         self.fd = fd
         source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: DispatchQueue(label: "MCP"))
+        let open = open
         source.setEventHandler {
             let client = accept(fd, nil, nil)
             guard client >= 0 else { return }
-            DispatchQueue.global().async { Self.serve(client, handle) }
+            guard open.take(max: maxClients) else {
+                DispatchQueue.global().async {
+                    _ = fcntl(client, F_SETFL, fcntl(client, F_GETFL) & ~O_NONBLOCK)
+                    MCPWire.setTimeout(client, 1)
+                    _ = MCPWire.writeAll(client, Self.busyReply)
+                    close(client)
+                }
+                return
+            }
+            DispatchQueue.global().async { Self.serve(client, deadline: deadline, handle) { open.release() } }
         }
         source.setCancelHandler { close(fd) }
         source.resume()
@@ -209,20 +248,29 @@ final class MCPSocketServer {
         unlink(socket.path)
     }
 
-    private static func serve(_ client: Int32, _ handle: @escaping @MainActor (Data) async -> Data) {
+    private static let busyReply = ((try? JSONEncoder().encode(["error": MCPWire.busy])) ?? Data()) + Data("\n".utf8)
+
+    private static func serve(_ client: Int32, deadline: TimeInterval, _ handle: @escaping @MainActor (Data) async -> Data,
+                              done: @escaping @Sendable () -> Void) {
         var uid = uid_t(), gid = gid_t()
         // BSD sockets inherit O_NONBLOCK from the listener; the reads below must wait.
         _ = fcntl(client, F_SETFL, fcntl(client, F_GETFL) & ~O_NONBLOCK)
-        MCPWire.setTimeout(client, 5)
-        guard getpeereid(client, &uid, &gid) == 0, uid == getuid(), let line = MCPWire.readLine(client) else {
+        // Short reads plus one deadline for the whole line: a client trickling a byte a second can't hold on.
+        MCPWire.setTimeout(client, 1)
+        guard getpeereid(client, &uid, &gid) == 0, uid == getuid(),
+              let line = MCPWire.readLine(client, deadline: Date().addingTimeInterval(deadline)) else {
             close(client)
+            done()
             return
         }
+        // The slot is held while the app works, so a flood of real requests is capped too.
         Task { @MainActor in
             let reply = await handle(line)
             DispatchQueue.global().async {
+                MCPWire.setTimeout(client, 5)
                 _ = MCPWire.writeAll(client, reply + Data("\n".utf8))
                 close(client)
+                done()
             }
         }
     }

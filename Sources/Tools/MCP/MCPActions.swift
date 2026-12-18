@@ -42,6 +42,9 @@ extension MCP {
         case .commsStatus:
             return MCPComms(on: comms.isEnabled, status: comms.state.badgeText)
         case .engageHighStereo:
+            // Engaging with Instant Mic on would show macOS's microphone prompt.
+            comms.refreshMicrophoneAuthorizationStatus()
+            if comms.prewarmMic && comms.micAuthStatus == .notDetermined { throw MCPWire.Failure(micPrompt) }
             let status = try await comms.engageHighStereo()
             return MCPComms(on: comms.isEnabled, status: status)
         case .releaseHighStereo:
@@ -59,6 +62,10 @@ extension MCP {
             if let error = visor.error { throw MCPWire.Failure(error) }
             return visorStatus(visor)
         case .jetpackSettings(let new):
+            if new.on == true && !jetpack.enabled && !jetpack.trusted {
+                throw MCPWire.Failure("Jetpack needs Accessibility permission first, and turning it on would show "
+                    + "macOS's prompt. Allow Spacesuit in System Settings › Privacy & Security › Accessibility.")
+            }
             // `on` first: turning Jetpack off before the rest means no hotkey or tap goes on in between.
             set(new.on, jetpack, \.enabled)
             set(new.keyboard, jetpack, \.keyboard)
@@ -76,6 +83,15 @@ extension MCP {
                         + (comms.headsets.isEmpty ? "none" : comms.headsets.map(\.name).joined(separator: ", ")) + ".")
                 }
                 headsetUID = headset.outputUID
+            }
+            // Every preset turns Instant Mic on.
+            comms.refreshMicrophoneAuthorizationStatus()
+            if !comms.prewarmMic, new.instantMic ?? (new.preset != nil), comms.micAuthStatus == .notDetermined {
+                throw MCPWire.Failure(micPrompt)
+            }
+            if new.notifyIfAirPodsDrop == true && !comms.notifyOnDisconnect, !(await comms.notificationsAllowed()) {
+                throw MCPWire.Failure("Turning notifications on would show macOS's permission prompt. "
+                    + "Turn on \"Notify if AirPods drop during a call\" on Spacesuit's Comms page instead.")
             }
             if let preset = new.preset.flatMap(CommsPreset.init(rawValue:)) { comms.applyPreset(preset) }
             set(new.instantMic, comms, \.prewarmMic)
@@ -99,12 +115,15 @@ extension MCP {
             // Everything that can fail is checked before anything changes.
             var folder: URL?
             if let path = new.folder {
-                let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
-                var isFolder: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue else {
-                    throw MCPWire.Failure("No folder at \(url.path).")
+                let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true).standardizedFileURL
+                if url.path != visor.folder.standardizedFileURL.path {
+                    // One message for missing, protected and unreadable, so errors don't tell what exists.
+                    guard !promptsForAccess(url), await readable(url) else {
+                        throw MCPWire.Failure("Can't use \(url.path) as the wallpapers folder. Give an existing folder outside "
+                            + "Desktop, Documents, Downloads, iCloud Drive, ~/Library and external volumes.")
+                    }
+                    folder = url
                 }
-                folder = url
             }
             if new.wallhaven == true && !visor.wallhaven {
                 throw MCPWire.Failure("Wallhaven downloads can only be turned on in Spacesuit's Visor page: "
@@ -124,7 +143,7 @@ extension MCP {
             return visorSettings(visor)
         case .approvePictures(let names):
             await withCheckedContinuation { done in visor.refreshPending { done.resume() } }
-            let pictures = try waiting(names ?? visor.pending.map(\.lastPathComponent), in: visor)
+            let pictures = try waiting(names, in: visor)
             try await finish { done in visor.approve(pictures, then: done) }
             return visorStatus(visor)
         case .trashPictures(let names):
@@ -134,11 +153,50 @@ extension MCP {
             return visorStatus(visor)
         case .addPictures(let paths):
             let files = paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
-            if let missing = files.first(where: { !FileManager.default.fileExists(atPath: $0.path) }) {
-                throw MCPWire.Failure("No file at \(missing.path).")
+            // Off the main thread: ImageIO reads each file's header. Missing files are skipped like any
+            // other, so the reply doesn't tell what exists.
+            let usable = await Task.detached { files.filter { !promptsForAccess($0) && Visor.canAdd($0) } }.value
+            let skipped = files.filter { !usable.contains($0) }.map(\.path)
+            guard !usable.isEmpty else {
+                throw MCPWire.Failure("Added nothing. Give JPEG, PNG or HEIC files up to 200 MB outside Desktop, "
+                    + "Documents, Downloads, iCloud Drive, ~/Library and external volumes.")
             }
-            try await finish { done in visor.add(files, then: done) }
-            return visorStatus(visor)
+            // Not approved: with onlyApprovedPictures on they wait for approve_pictures, by name.
+            try await finish { done in visor.add(usable, approving: false, then: done) }
+            var status = visorStatus(visor)
+            status.skipped = skipped
+            return status
+        }
+    }
+
+    private static let micPrompt = "Comms' Instant Mic would show macOS's microphone prompt. Allow the microphone "
+        + "in Spacesuit's General page first."
+
+    /// Places macOS guards with a permission prompt: reading them from Spacesuit would show one.
+    nonisolated static func promptsForAccess(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let protected = ["Desktop", "Documents", "Downloads", "Library"].map { userHome.appendingPathComponent($0).path }
+            + ["/Volumes", "/Network"]
+        return protected.contains { path == $0 || path.hasPrefix($0 + "/") } || path.contains(".photoslibrary")
+    }
+
+    /// Lists the folder off the main thread and gives up after `timeout` (a slow network share,
+    /// or a prompt this check missed), so a stuck read never blocks Visor.
+    private static func readable(_ folder: URL, timeout: TimeInterval = 2) async -> Bool {
+        final class Once: @unchecked Sendable {
+            private let lock = NSLock()
+            private var done: CheckedContinuation<Bool, Never>?
+            init(_ done: CheckedContinuation<Bool, Never>) { self.done = done }
+            func resume(_ value: Bool) { lock.withLock { done?.resume(returning: value); done = nil } }
+        }
+        return await withCheckedContinuation { continuation in
+            let once = Once(continuation)
+            DispatchQueue.global().async {
+                var isFolder: ObjCBool = false
+                once.resume(FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder) && isFolder.boolValue
+                            && (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil)
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { once.resume(false) }
         }
     }
 

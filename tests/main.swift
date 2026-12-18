@@ -50,6 +50,8 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_mcp_socket_exists_only_while_on_and_is_private", test_mcp_socket_exists_only_while_on_and_is_private),
     ("test_mcp_settings_tools_change_the_live_models", test_mcp_settings_tools_change_the_live_models),
     ("test_mcp_picture_tools_approve_add_and_refuse_unknown_names", test_mcp_picture_tools_approve_add_and_refuse_unknown_names),
+    ("test_mcp_refuses_folders_and_changes_that_would_show_a_permission_prompt", test_mcp_refuses_folders_and_changes_that_would_show_a_permission_prompt),
+    ("test_mcp_socket_answers_busy_and_drops_slow_clients", test_mcp_socket_answers_busy_and_drops_slow_clients),
     ("test_mcp_clients_build_quoted_commands", test_mcp_clients_build_quoted_commands),
     ("test_mcp_clients_parse_status", test_mcp_clients_parse_status),
     ("test_mcp_clients_add_remove_and_status_run_the_cli", test_mcp_clients_add_remove_and_status_run_the_cli),

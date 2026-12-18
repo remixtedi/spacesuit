@@ -54,14 +54,16 @@ enum MCPTool: String, CaseIterable, Sendable {
                 + "Rotation stays off until it is turned on again; next_wallpaper shows one picture but doesn't restart it."
         case .visorSettings:
             return "Reads Visor's settings, or changes the ones you give, as on its settings page. Returns all of them. "
+                + "Changing the folder or turning onlyApprovedPictures on approves nothing; use approve_pictures. "
+                + "The folder can't be in Desktop, Documents, Downloads, iCloud Drive, ~/Library or an external volume. "
                 + "wallhaven can only be turned off here: turning it on needs the user to accept wallhaven.cc's terms in Spacesuit."
         case .approvePictures:
-            return "Approves pictures waiting in the wallpapers folder (names from visor_status), so Visor may show them. "
-                + "Without names, approves all of them."
+            return "Approves the named pictures waiting in the wallpapers folder (names from visor_status), so Visor may show them."
         case .trashPictures:
             return "Moves pictures waiting for approval (names from visor_status) to the Trash."
         case .addPictures:
-            return "Copies picture files (JPEG, PNG or HEIC, by absolute path) into the wallpapers folder and approves them."
+            return "Copies picture files (JPEG, PNG or HEIC up to 200 MB, by absolute path) into the wallpapers folder. "
+                + "With onlyApprovedPictures on they then wait for approve_pictures. The reply lists files it skipped."
         }
     }
 
@@ -113,8 +115,8 @@ enum MCPTool: String, CaseIterable, Sendable {
             """#
         case .approvePictures:
             return #"""
-            {"type": "object", "properties": {
-                "names": {"type": "array", "items": {"type": "string"}, "description": "File names from visor_status' waiting list; omit for all"}}}
+            {"type": "object", "required": ["names"], "properties": {
+                "names": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "File names from visor_status' waiting list"}}}
             """#
         case .trashPictures:
             return #"""
@@ -131,11 +133,13 @@ enum MCPTool: String, CaseIterable, Sendable {
         }
     }
 
-    /// The argument names its schema declares.
-    var argumentNames: Set<String> {
+    /// Each argument its schema declares, and its JSON type ("boolean", "integer", ...).
+    var argumentTypes: [String: String] {
         let schema = (try? JSONSerialization.jsonObject(with: Data(inputSchema.utf8))) as? [String: Any]
-        return Set(((schema?["properties"] as? [String: Any]) ?? [:]).keys)
+        return ((schema?["properties"] as? [String: [String: Any]]) ?? [:]).mapValues { $0["type"] as? String ?? "" }
     }
+
+    var argumentNames: Set<String> { Set(argumentTypes.keys) }
 }
 
 // One tool call, from the helper to the app: {"tool": "visor_settings", "arguments": {...}}, the
@@ -227,6 +231,8 @@ struct MCPVisor: Codable, Equatable, Sendable {
     var waiting: [String]
     /// Visor's last error, if the last change failed.
     var error: String?
+    /// add_pictures only: the paths it didn't copy.
+    var skipped: [String]?
 }
 
 enum MCPWire {
@@ -237,6 +243,8 @@ enum MCPWire {
     static func socket(home: URL) -> URL {
         home.appendingPathComponent("Library/Application Support/Spacesuit/MCP/spacesuit.sock")
     }
+
+    static let busy = "Spacesuit is busy with other requests. Try again in a few seconds."
 
     static let notRunning = "Spacesuit isn't running, or \"Allow AI agents (MCP)\" is off. "
         + "Open Spacesuit and turn it on in Settings › General."
@@ -303,11 +311,12 @@ enum MCPWire {
         }
     }
 
-    /// Reads up to the first newline (or the end), at most `maxMessage` bytes; nil on timeout or overflow.
-    static func readLine(_ fd: Int32) -> Data? {
+    /// Reads up to the first newline (or the end), at most `maxMessage` bytes; nil on timeout, overflow
+    /// or once `deadline` passes (checked between reads, so a sender trickling bytes can't hold it open).
+    static func readLine(_ fd: Int32, deadline: Date = .distantFuture) -> Data? {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
-        while data.count <= maxMessage {
+        while data.count <= maxMessage, Date() < deadline {
             let n = read(fd, &buffer, buffer.count)
             if n < 0 { return nil }
             if n == 0 { return data.isEmpty ? nil : data }

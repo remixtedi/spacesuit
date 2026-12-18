@@ -139,8 +139,7 @@ func test_mcp_settings_tools_change_the_live_models() {
                                       + "the user has to accept wallhaven.cc's terms first.")), "agents can't accept wallhaven.cc's terms")
     check(!visor.wallhaven && visor.interval == 420, "and nothing in that call changed")
     let missing = models.dir.appendingPathComponent("nope").path
-    check(models.call("visor_settings", ["folder": missing, "intervalMinutes": 9]) == .failure(MCPWire.Failure("No folder at \(missing).")),
-          "a missing folder is refused")
+    check((try? models.call("visor_settings", ["folder": missing, "intervalMinutes": 9]).get()) == nil, "a missing folder is refused")
     check(visor.folder.path == folder.path && visor.interval == 420, "and nothing in that call changed")
 
     // Turning rotation on with nothing to show says so, instead of a plain success.
@@ -166,31 +165,125 @@ func test_mcp_picture_tools_approve_add_and_refuse_unknown_names() {
     let folder = models.dir.appendingPathComponent("pictures")
     try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     _ = picture("old.jpg", in: folder)
-    _ = models.call("visor_settings", ["folder": folder.path, "onlyApprovedPictures": true])
-    drain()
-    _ = picture("new.jpg", in: folder)
-    _ = picture("other.jpg", in: folder)
     func waiting() -> [String]? { (try? models.call("visor_status").get())?["waiting"] as? [String] }
-    check(waiting()?.sorted() == ["new.jpg", "other.jpg"], "visor_status lists the waiting pictures, got \(String(describing: waiting()))")
+
+    // An agent pointing Visor at a folder, or turning approval on, approves nothing (the settings
+    // page does, because the user picked the folder). Live test: a folder change approved everything.
+    _ = models.call("visor_settings", ["folder": folder.path, "onlyApprovedPictures": true])
+    check(waiting() == ["old.jpg"], "a folder an agent picked approves nothing, got \(String(describing: waiting()))")
+    _ = models.call("visor_settings", ["onlyApprovedPictures": false])
+    _ = models.call("visor_settings", ["onlyApprovedPictures": true])
+    check(waiting() == ["old.jpg"], "turning approval off and on approves nothing")
+    // The live repro: approval already on, then a folder change.
+    let other = models.dir.appendingPathComponent("other")
+    try! FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+    _ = picture("planted.jpg", in: other)
+    _ = models.call("visor_settings", ["folder": other.path])
+    check(waiting() == ["planted.jpg"], "switching folders with approval on approves nothing, got \(String(describing: waiting()))")
+    _ = models.call("visor_settings", ["folder": folder.path])
+    _ = picture("new.jpg", in: folder)
+    check(waiting()?.sorted() == ["new.jpg", "old.jpg"], "visor_status lists the waiting pictures, got \(String(describing: waiting()))")
 
     check(models.call("approve_pictures", ["names": ["new.jpg", "ghost.jpg"]])
-          == .failure(MCPWire.Failure("Not waiting for approval: ghost.jpg. Waiting: new.jpg, other.jpg.")), "unknown names are refused")
+          == .failure(MCPWire.Failure("Not waiting for approval: ghost.jpg. Waiting: new.jpg, old.jpg.")), "unknown names are refused")
+    for name in ["../new.jpg", "/etc/hosts", "..", "new.jpg\u{0}", "new.jpg\n"] {
+        check((try? models.call("approve_pictures", ["names": [name]]).get()) == nil, "a path or odd name is refused: \(name.debugDescription)")
+    }
     check(waiting()?.count == 2, "and nothing was approved")
-    check(models.call("trash_pictures", ["names": ["old.jpg"]])
-          == .failure(MCPWire.Failure("Not waiting for approval: old.jpg. Waiting: new.jpg, other.jpg.")),
-          "only waiting pictures can be trashed, as on the page")
-    check(FileManager.default.fileExists(atPath: folder.appendingPathComponent("old.jpg").path), "and it is still there")
-
+    check(models.call("approve_pictures") == .failure(MCPWire.Failure("Give names: the pictures to approve, from visor_status' waiting list.")),
+          "there is no approve-all")
     check(notifies({ _ = visor.pending }) { _ = models.call("approve_pictures", ["names": ["new.jpg"]]) }
-          && visor.pending.map(\.lastPathComponent) == ["other.jpg"], "approving one updates the page's waiting list")
-    check((try? models.call("approve_pictures").get())?["waiting"] as? [String] == [], "no names approves the rest")
+          && visor.pending.map(\.lastPathComponent) == ["old.jpg"], "approving one updates the page's waiting list")
 
+    check(models.call("trash_pictures", ["names": ["new.jpg"]])
+          == .failure(MCPWire.Failure("Not waiting for approval: new.jpg. Waiting: old.jpg.")),
+          "only waiting pictures can be trashed, as on the page")
+    check(FileManager.default.fileExists(atPath: folder.appendingPathComponent("new.jpg").path), "and it is still there")
+
+    // add_pictures copies real pictures only, and approves none of them.
     let outside = models.dir.appendingPathComponent("from-agent.jpg")
     FileManager.default.createFile(atPath: outside.path, contents: jpegBytes + Data("agent".utf8))
-    check((try? models.call("add_pictures", ["paths": [outside.path]]).get())?["waiting"] as? [String] == [],
-          "an added picture is approved")
-    check(FileManager.default.fileExists(atPath: folder.appendingPathComponent("from-agent.jpg").path), "and copied into the folder")
-    let gone = models.dir.appendingPathComponent("gone.jpg").path
-    check(models.call("add_pictures", ["paths": [gone]]) == .failure(MCPWire.Failure("No file at \(gone).")), "a missing file is refused")
+    let fake = models.dir.appendingPathComponent("fake.jpg") // a JPEG's first bytes, then text
+    FileManager.default.createFile(atPath: fake.path, contents: Data([0xFF, 0xD8, 0xFF, 0xE0]) + Data("not a picture".utf8))
+    let huge = models.dir.appendingPathComponent("huge.jpg") // sparse: big on paper, nothing on disk
+    FileManager.default.createFile(atPath: huge.path, contents: jpegBytes)
+    let handle = try! FileHandle(forWritingTo: huge)
+    try! handle.truncate(atOffset: UInt64(Visor.maxPictureBytes + 1))
+    try! handle.close()
+    let link = models.dir.appendingPathComponent("link.jpg")
+    try! FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+    let downloads = userHome.appendingPathComponent("Downloads")
+    try! FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+    let protected = downloads.appendingPathComponent("p.jpg")
+    FileManager.default.createFile(atPath: protected.path, contents: jpegBytes)
+    defer { try? FileManager.default.removeItem(at: downloads) }
+    let gone = models.dir.appendingPathComponent("gone.jpg")
+    let added = try? models.call("add_pictures", ["paths": [outside, fake, huge, link, protected, gone].map(\.path)]).get()
+    check(added?["skipped"] as? [String] == [fake, huge, link, protected, gone].map(\.path),
+          "fakes, oversized files, links, protected folders and missing files are skipped and listed, got \(String(describing: added))")
+    check(added?["waiting"] as? [String] == ["from-agent.jpg", "old.jpg"], "the added picture waits for approval")
+    check(try! FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["from-agent.jpg", "new.jpg", "old.jpg"],
+          "only the real picture was copied")
+    // A missing file and a non-picture get the same answer, so errors don't tell what exists.
+    let nothing = "Added nothing. Give JPEG, PNG or HEIC files up to 200 MB outside Desktop, "
+        + "Documents, Downloads, iCloud Drive, ~/Library and external volumes."
+    check(models.call("add_pictures", ["paths": [gone.path]]) == .failure(MCPWire.Failure(nothing)), "a missing file")
+    check(models.call("add_pictures", ["paths": [fake.path]]) == .failure(MCPWire.Failure(nothing)), "a fake picture, same answer")
     // shortcut: trash_pictures' success path isn't run, because it would put the temp file in the real Trash.
+}
+
+@MainActor
+func test_mcp_refuses_folders_and_changes_that_would_show_a_permission_prompt() {
+    let models = Models()
+    defer { models.tearDown() }
+    let visor = models.visor, comms = models.comms, jetpack = models.jetpack
+
+    // Visor: reading Downloads (and the like) shows macOS's prompt and stalled Visor in the live test.
+    let refused = { (path: String) in
+        MCPWire.Failure("Can't use \(path) as the wallpapers folder. Give an existing folder outside "
+            + "Desktop, Documents, Downloads, iCloud Drive, ~/Library and external volumes.")
+    }
+    let before = visor.folder
+    for name in ["Downloads", "Desktop/x", "Documents", "Library/Mobile Documents", "Pictures/Photos Library.photoslibrary"] {
+        let url = userHome.appendingPathComponent(name)
+        try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        check(models.call("visor_settings", ["folder": url.path, "shuffle": !visor.shuffle]) == .failure(refused(url.path)),
+              "\(name) is refused")
+        try? FileManager.default.removeItem(at: url)
+    }
+    check(models.call("visor_settings", ["folder": "/Volumes/USB"]) == .failure(refused("/Volumes/USB")), "external volumes are refused")
+    let missing = models.dir.appendingPathComponent("nope")
+    check(models.call("visor_settings", ["folder": missing.path]) == .failure(refused(missing.path)),
+          "a missing folder gets the same answer")
+    check(visor.folder == before, "and the folder never changed")
+
+    // Jetpack: turning it on without Accessibility shows the system prompt.
+    if !jetpack.trusted {
+        UserDefaults.standard.set(false, forKey: "jetpack.enabled")
+        let off = Jetpack(setShortcutsOff: { _ in })
+        check((try? mcpCall("jetpack_settings", ["on": true, "swipe": false], jetpack: off, visor: visor, comms: comms).get()) == nil,
+              "Jetpack can't be turned on without Accessibility")
+        check(!off.enabled && off.swipe, "and nothing in that call changed")
+    }
+
+    // Comms: notifications (the fixture says macOS hasn't allowed them).
+    check((try? models.call("comms_settings", ["notifyIfAirPodsDrop": true, "pauseOnSleep": !comms.pauseOnSleep]).get()) == nil,
+          "notifications can't be turned on before macOS allows them")
+    check(!comms.notifyOnDisconnect, "and the option stays off")
+
+    // Comms: Instant Mic, directly or through a preset, before the mic was allowed.
+    let fixture = CommsPresetsAndIdleFixture()
+    defer { fixture.tearDown() }
+    let undecided = fixture.makeController(micAuthorization: { .notDetermined })
+    undecided.prewarmMic = false
+    func change(_ arguments: [String: Any]) -> Bool {
+        (try? mcpCall("comms_settings", arguments, jetpack: jetpack, visor: visor, comms: undecided).get()) != nil
+    }
+    check(!change(["instantMic": true]) && !change(["preset": "balanced"]), "Instant Mic needs the mic allowed first")
+    check(!undecided.prewarmMic, "and stays off")
+    check(change(["pauseOnSleep": true]), "other settings still work")
+    undecided.prewarmMic = true
+    check((try? mcpCall("engage_high_stereo", jetpack: jetpack, visor: visor, comms: undecided).get()) == nil,
+          "engaging with Instant Mic on would prompt for the mic")
+    check(!undecided.isEnabled, "and Comms stays off")
 }

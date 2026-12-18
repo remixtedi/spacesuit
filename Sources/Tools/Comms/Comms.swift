@@ -441,6 +441,8 @@ final class Comms {
     private let micAuthorization: () -> AVAuthorizationStatus
     private let requestMicAccess: (@escaping @Sendable (Bool) -> Void) -> Void
     private let requestNotificationAccess: (@escaping @Sendable (Bool) -> Void) -> Void
+    /// Whether macOS already allows Spacesuit's notifications, asked without prompting.
+    let notificationsAllowed: @Sendable () async -> Bool
     private let postNotification: (_ title: String, _ body: String) -> Void
     private let volumeController: StereoHFPVolumeController
     private let engine: HighStereoTransitionEngine
@@ -515,6 +517,9 @@ final class Comms {
         requestNotificationAccess: @escaping (@escaping @Sendable (Bool) -> Void) -> Void = { done in
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in done(granted) }
         },
+        notificationsAllowed: @escaping @Sendable () async -> Bool = {
+            [.authorized, .provisional].contains(await UNUserNotificationCenter.current().notificationSettings().authorizationStatus)
+        },
         postNotification: @escaping (_ title: String, _ body: String) -> Void = { title, body in
             let content = UNMutableNotificationContent()
             content.title = title
@@ -540,6 +545,7 @@ final class Comms {
         self.micAuthorization = micAuthorization
         self.requestMicAccess = requestMicAccess
         self.requestNotificationAccess = requestNotificationAccess
+        self.notificationsAllowed = notificationsAllowed
         self.postNotification = postNotification
         self.micAuthStatus = micAuthorization()
         self.hidLister = hidLister
@@ -619,6 +625,7 @@ final class Comms {
         self.micAuthorization = { .authorized }
         self.requestMicAccess = { $0(true) }
         self.requestNotificationAccess = { $0(true) }
+        self.notificationsAllowed = { true }
         self.postNotification = { _, _ in }
         self.micAuthStatus = .authorized
         self.hidLister = IORegistryBluetoothHIDLister()
