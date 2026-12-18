@@ -308,6 +308,12 @@ enum SearchIndex {
         SearchItem(title: "Microphone", location: "General › Permissions", pane: .general, keywords: "permission privacy mic"),
         SearchItem(title: "Allow AI agents (MCP)", location: "General › AI agents", pane: .general,
                    keywords: "mcp claude agent automation model context protocol"),
+        SearchItem(title: "Claude Code", location: "General › Connect an AI app", pane: .general,
+                   keywords: "mcp connect add agent command terminal"),
+        SearchItem(title: "Codex", location: "General › Connect an AI app", pane: .general,
+                   keywords: "mcp connect add agent openai command terminal"),
+        SearchItem(title: "Claude Desktop", location: "General › Connect an AI app", pane: .general,
+                   keywords: "mcp connect json config agent"),
         SearchItem(title: "Share anonymous usage count", location: "General › Privacy", pane: .general,
                    keywords: "telemetry analytics statistics network internet"),
     ]

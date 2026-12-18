@@ -55,6 +55,17 @@ enum Snapshot {
                     capture(host, to: dir.appendingPathComponent("\(appearance)-comms-guide-\(step + 1).png"))
                 }
             }
+            // "Connect an AI app" with MCP on: one row added, one CLI missing. Made-up statuses;
+            // the snapshot never runs the user's claude or codex.
+            steps.append {
+                let connections = MCPConnections(previewHelper: "/Applications/Spacesuit.app/Contents/MacOS/spacesuit-mcp",
+                                                 status: [.claudeCode: .added, .codex: .notFound])
+                let host = NSHostingView(rootView: ConnectAIApps(connections: connections, enabled: true)
+                    .environment(state).padding(24).frame(width: 640).background(Theme.windowBackground))
+                host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                host.appearance = NSApp.appearance
+                capture(host, to: dir.appendingPathComponent("\(appearance)-general-connect.png"))
+            }
             // The "Check your AirPods" step in the states other than ready.
             for (name, comms) in guideCheckStates() {
                 steps.append {

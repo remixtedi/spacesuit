@@ -39,10 +39,27 @@ Battery Saver) or set each option yourself. A setup guide opens the first time y
 
 AI apps that speak the [Model Context Protocol](https://modelcontextprotocol.io), such as Claude Code, can
 use Spacesuit's tools. This is off until you turn on **Allow AI agents (MCP)** in Settings › General. Then add
-Spacesuit to the AI app. For Claude Code:
+Spacesuit to the AI app from **Connect an AI app** on the same page:
+
+- **Claude Code** and **Codex**: each row shows the exact command. **Add** runs it, **Remove** takes it out
+  again, and the row says whether Spacesuit is added. **Copy** puts the command on the clipboard instead.
+- **Claude Desktop**: **Copy JSON** and paste it into Claude's config file (**Open config file** opens it),
+  then restart Claude. Other MCP apps take the same JSON. Spacesuit never edits that file.
+
+Nothing changes in another app's settings until you click Add or Remove. To do it by hand (change the path if
+Spacesuit isn't in /Applications):
 
 ```sh
-claude mcp add spacesuit -- /Applications/Spacesuit.app/Contents/MacOS/spacesuit-mcp
+# Claude Code. --scope user makes it work in every project, not just the current folder.
+claude mcp add --scope user spacesuit -- /Applications/Spacesuit.app/Contents/MacOS/spacesuit-mcp
+# Codex (saved in ~/.codex/config.toml)
+codex mcp add spacesuit -- /Applications/Spacesuit.app/Contents/MacOS/spacesuit-mcp
+```
+
+For Claude Desktop, add this to `~/Library/Application Support/Claude/claude_desktop_config.json`:
+
+```json
+{ "mcpServers": { "spacesuit": { "command": "/Applications/Spacesuit.app/Contents/MacOS/spacesuit-mcp" } } }
 ```
 
 | Tool | What it does |

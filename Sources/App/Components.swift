@@ -39,18 +39,34 @@ struct SettingsGroup<Content: View>: View {
 struct SettingsRow<Trailing: View>: View {
     let title: String
     var caption: String?
+    /// A command or snippet shown in full under the row, selectable.
+    var code: String?
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
-                if let caption {
-                    Text(caption).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
+                    if let caption {
+                        Text(caption).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    }
                 }
+                Spacer(minLength: 12)
+                trailing
             }
-            Spacer(minLength: 12)
-            trailing
+            if let code {
+                Text(code)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Theme.textPrimary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.sidebarBackground))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.hairline))
+            }
         }
         .padding(.vertical, 10)
         .frame(minHeight: 44)
