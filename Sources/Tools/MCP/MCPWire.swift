@@ -28,7 +28,8 @@ enum MCPTool: String, CaseIterable, Sendable {
             return "Says what Comms is doing with the AirPods, such as \"48 kHz High Stereo\" or \"Off\". Read-only."
         case .engageHighStereo:
             return "Turns Comms on: switches the AirPods to 48 kHz High Stereo and keeps the mic ready. "
-                + "Returns where it landed after up to 5 seconds."
+                + "Returns where it landed after up to 5 seconds. With no supported AirPods connected, "
+                + "Comms stays on and engages when they connect."
         case .releaseHighStereo:
             return "Turns Comms off: the AirPods go back to normal audio and the mic is released."
         case .visorStatus:
@@ -37,7 +38,9 @@ enum MCPTool: String, CaseIterable, Sendable {
         case .nextWallpaper:
             return "Shows the next picture from Visor's wallpapers folder on every Space and display."
         case .restoreWallpaper:
-            return "Puts back the wallpapers from before Visor's first change and turns Visor's rotation off."
+            return "Puts back the wallpapers from before Visor's first change and turns Visor's rotation off. "
+                + "Rotation stays off until the user turns it on in Spacesuit; next_wallpaper shows one "
+                + "picture but doesn't restart it."
         }
     }
 

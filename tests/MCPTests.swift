@@ -23,6 +23,8 @@ func test_mcp_tools_map_to_commands() {
     check(command("switch_desktop", direction: "right") == .switchDesktop(.right), "switch right")
     check(command("comms_status") == .commsStatus, "comms_status")
     check(command("engage_high_stereo") == .engageHighStereo, "engage_high_stereo")
+    check(Comms.engageResult(.noSupportedDevice) == "On, waiting for supported AirPods to connect", "engage with no AirPods says it waits")
+    check(Comms.engageResult(.activeHighStereo) == CommsState.activeHighStereo.badgeText, "engage reports the state once engaged")
     check(command("release_high_stereo") == .releaseHighStereo, "release_high_stereo")
     check(command("visor_status") == .visorStatus, "visor_status")
     check(command("next_wallpaper") == .nextWallpaper, "next_wallpaper")

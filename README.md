@@ -50,10 +50,10 @@ claude mcp add spacesuit -- /Applications/Spacesuit.app/Contents/MacOS/spacesuit
 | `list_desktops` | Lists the desktops on each display and which one is showing. Read-only. |
 | `switch_desktop` | Switches to a desktop by its number, or one step left or right. Needs Jetpack on. |
 | `comms_status` | Says what Comms is doing with the AirPods. Read-only. |
-| `engage_high_stereo`, `release_high_stereo` | Turn Comms on or off, like the Shortcuts actions. |
+| `engage_high_stereo`, `release_high_stereo` | Turn Comms on or off, like the Shortcuts actions. With no AirPods connected, Comms stays on and waits for them. |
 | `visor_status` | Says whether Visor rotates, which picture is showing and how many wait for approval. Read-only. |
 | `next_wallpaper` | Shows the next picture. |
-| `restore_wallpaper` | Puts back your wallpapers from before Visor and turns rotation off. |
+| `restore_wallpaper` | Puts back your wallpapers from before Visor and turns rotation off until you turn it on again. |
 
 Agents can't approve or trash pictures and can't change any other setting. Approving a picture stays your
 call.

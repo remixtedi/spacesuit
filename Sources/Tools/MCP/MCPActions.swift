@@ -15,15 +15,18 @@ extension MCP {
                 displays: displays.map { .init(name: $0.displayName, current: $0.current + 1, desktops: $0.names) },
                 jetpack: jetpackStatus(jetpack))
         case .switchDesktop(let target):
+            guard let info = spaceInfo() else { throw MCPWire.Failure("Couldn't read the desktops from macOS.") }
+            let count = info.ids.count
+            // A wrong index is the caller's mistake whatever Jetpack's state, so say that first.
+            if case .index(let index) = target, index > count {
+                throw MCPWire.Failure("There are only \(count) desktops on this display.")
+            }
             let status = jetpackStatus(jetpack)
             guard status == "on" else { throw MCPWire.Failure(jetpackProblem(status)) }
-            guard let info = spaceInfo() else { throw MCPWire.Failure("Couldn't read the desktops from macOS.") }
             let current = startIndex(info, now: Date())
-            let count = info.ids.count
             let to: Int
             switch target {
             case .index(let index):
-                guard index <= count else { throw MCPWire.Failure("There are only \(count) desktops on this display.") }
                 to = index - 1
                 if to != current { _ = switchTo(space: info.ids[to]) }
             case .left, .right:

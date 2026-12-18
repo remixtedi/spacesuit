@@ -240,7 +240,13 @@ final class Comms {
         for _ in 0..<50 where state == .enabling || state.isTransitioning {
             try await Task.sleep(for: .milliseconds(100))
         }
-        return state.badgeText
+        return Self.engageResult(state)
+    }
+
+    /// What "turn Comms on" reports. With no supported AirPods, Comms stays on and engages once they
+    /// connect, so say it's waiting rather than a bare "No AirPods" that reads like a failure.
+    nonisolated static func engageResult(_ state: CommsState) -> String {
+        state == .noSupportedDevice ? "On, waiting for supported AirPods to connect" : state.badgeText
     }
 
     var prewarmMic: Bool {
