@@ -36,6 +36,7 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_resume_changes_when_overdue", test_resume_changes_when_overdue),
     ("test_rotation_off_clears_countdown", test_rotation_off_clears_countdown),
     ("test_rotation_is_off_until_turned_on", test_rotation_is_off_until_turned_on),
+    ("test_next_does_not_wait_for_a_running_folder_scan", test_next_does_not_wait_for_a_running_folder_scan),
     ("test_rotation_sets_the_picture_in_the_test_store", test_rotation_sets_the_picture_in_the_test_store),
     ("test_next_uses_only_approved_pictures_with_unchanged_contents", test_next_uses_only_approved_pictures_with_unchanged_contents),
     ("test_wallhaven_search_url_is_guest_sfw", test_wallhaven_search_url_is_guest_sfw),

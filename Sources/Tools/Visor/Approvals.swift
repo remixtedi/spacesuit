@@ -56,8 +56,18 @@ final class Approvals {
         // A picture known not to be approved is turned down without reading it again.
         if let hit = cache[url.path] ?? (useSaved ? saved[url.path] : nil), hit.stamp == stamp,
            !reread || !hashes.contains(hit.hash) { return hit.hash }
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
-        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        // In 1 MB blocks: mapping the file takes twice as long if it isn't in the disk cache, bigger blocks take more memory.
+        var sha = SHA256()
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        do {
+            while try autoreleasepool(invoking: {
+                let block = try handle.read(upToCount: 1 << 20) ?? Data()
+                sha.update(data: block)
+                return !block.isEmpty
+            }) {}
+        } catch { return nil }
+        let hash = sha.finalize().map { String(format: "%02x", $0) }.joined()
         cache[url.path] = Hashed(stamp: stamp, hash: hash)
         return hash
     }
