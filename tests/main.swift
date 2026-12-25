@@ -36,6 +36,7 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_rotation_off_clears_countdown", test_rotation_off_clears_countdown),
     ("test_rotation_is_off_until_turned_on", test_rotation_is_off_until_turned_on),
     ("test_rotation_sets_the_picture_in_the_test_store", test_rotation_sets_the_picture_in_the_test_store),
+    ("test_next_uses_only_approved_pictures_with_unchanged_contents", test_next_uses_only_approved_pictures_with_unchanged_contents),
     ("test_wallhaven_search_url_is_guest_sfw", test_wallhaven_search_url_is_guest_sfw),
     ("test_wallhaven_decodes_search_page", test_wallhaven_decodes_search_page),
     ("test_wallhaven_destination_rejects_untrusted", test_wallhaven_destination_rejects_untrusted),

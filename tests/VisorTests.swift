@@ -144,3 +144,51 @@ func test_rotation_sets_the_picture_in_the_test_store() {
     check(visor.current?.lastPathComponent == "a.png" && visor.error == nil, "shows the folder's picture, got \(String(describing: visor.current)) \(visor.error ?? "")")
     check(WallpaperStore.currentImage(in: (try? WallpaperStore.readStore()) ?? [:])?.lastPathComponent == "a.png", "the store file names it")
 }
+
+/// The picture next() moves to, or its error.
+func change(_ visor: Visor) -> String {
+    visor.next()
+    settle(visor)
+    return visor.error ?? visor.current?.lastPathComponent ?? "nothing"
+}
+
+func test_next_uses_only_approved_pictures_with_unchanged_contents() {
+    try! FileManager.default.createDirectory(at: WallpaperStore.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try! PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .binary, options: 0).write(to: WallpaperStore.file)
+    let dir = emptyFolder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let list = dir.appendingPathComponent("approved.json"), folder = dir.appendingPathComponent("pictures")
+    try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let visor = Visor(approvals: list)
+    defer { for key in ["folder", "approvedOnly", "shuffle"] { UserDefaults.standard.removeObject(forKey: "visor.\(key)") } }
+    visor.folder = folder
+    visor.approvedOnly = true
+    check(change(visor).hasPrefix("No images"), "an empty folder")
+    FileManager.default.createFile(atPath: folder.appendingPathComponent("a text.jpg").path, contents: Data("hello".utf8))
+    check(change(visor).hasPrefix("No images"), "only a renamed text file")
+    let b = picture("b.jpg", in: folder), c = picture("c.jpg", in: folder), d = picture("d.jpg", in: folder)
+    let modified = [FileAttributeKey.modificationDate: Date(timeIntervalSinceReferenceDate: 700_000_000)] // whole seconds: set again exactly
+    try! FileManager.default.setAttributes(modified, ofItemAtPath: b.path)
+    check(change(visor).hasPrefix("No approved pictures"), "pictures, none approved")
+
+    visor.approve([b, d])
+    check([change(visor), change(visor), change(visor)] == ["b.jpg", "d.jpg", "b.jpg"], "by name past the unapproved one, wrapping around")
+    visor.shuffle = true
+    check([change(visor), change(visor), change(visor)] == ["d.jpg", "b.jpg", "d.jpg"], "shuffle never repeats while another is approved")
+
+    // Same size and modification date, so only reading b again shows it isn't the approved picture.
+    try! (jpegBytes + Data("X.jpg".utf8)).write(to: b)
+    try! FileManager.default.setAttributes(modified, ofItemAtPath: b.path)
+    check(change(visor) == "d.jpg", "a file swapped in under an approved name isn't used; the only usable one is kept")
+    visor.shuffle = false
+    check(change(visor) == "d.jpg", "by name too")
+
+    // The current picture stops being approved, then goes away.
+    visor.approve([c])
+    _ = picture("d.jpg", in: folder, extra: " swapped")
+    check(change(visor) == "c.jpg", "moves on when current is no longer approved")
+    try! FileManager.default.removeItem(at: c)
+    check(change(visor).hasPrefix("No approved pictures"), "current is gone and nothing else is approved")
+    try! FileManager.default.removeItem(at: folder)
+    check(change(visor).hasPrefix("No images"), "the folder is gone")
+}

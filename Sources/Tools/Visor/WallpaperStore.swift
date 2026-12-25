@@ -64,12 +64,17 @@ enum WallpaperStore {
         return result
     }
 
-    /// Images in `folder`, sorted by name.
+    /// Images in `folder`, sorted by name. Opens every picture in it.
     static func images(in folder: URL) -> [URL] {
+        pictureFiles(in: folder).filter(looksLikeImage)
+    }
+
+    /// Files in `folder` named like a picture, sorted by name. Opens none: check `looksLikeImage` before using one.
+    static func pictureFiles(in folder: URL) -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: .skipsHiddenFiles)) ?? []
         return files
-            .filter { imageExtensions.contains($0.pathExtension.lowercased()) && looksLikeImage($0) }
+            .filter { imageExtensions.contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
@@ -89,16 +94,12 @@ enum WallpaperStore {
             .contains(String(decoding: head[8..<12], as: UTF8.self))
     }
 
-    /// A random image, never `current` unless it is the only one.
-    static func pick(from images: [URL], excluding current: URL?) -> URL? {
-        let others = images.filter { $0 != current }
-        return (others.isEmpty ? images : others).randomElement()
-    }
-
-    /// The image after `current` by name, wrapping around; the first one if `current` isn't in the list.
-    static func next(in images: [URL], after current: URL?) -> URL? {
-        guard let current, let i = images.firstIndex(of: current) else { return images.first }
-        return images[(i + 1) % images.count]
+    /// `files` in the order to try them for the next change: random, or by name from the one after `current`,
+    /// wrapping around. `current` comes last, so it is shown again only if no other can be used.
+    static func order(_ files: [URL], after current: URL?, shuffle: Bool) -> [URL] {
+        guard let current, let i = files.firstIndex(of: current) else { return shuffle ? files.shuffled() : files }
+        let others = files[(i + 1)...] + files[..<i]
+        return (shuffle ? others.shuffled() : Array(others)) + [current]
     }
 
     /// The image `store` shows on all Spaces, if it holds one.

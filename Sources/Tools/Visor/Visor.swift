@@ -119,11 +119,14 @@ final class Visor {
         let folder = folder, shuffle = shuffle, current = current
         let approvedOnly = approvedOnly, approvals = approvals
         Self.work.async {
-            var images = WallpaperStore.images(in: folder)
-            let found = !images.isEmpty
-            if approvedOnly { images = images.filter(approvals.isApproved) }
-            let pick = shuffle ? WallpaperStore.pick(from: images, excluding: current)
-                               : WallpaperStore.next(in: images, after: current)
+            // Checked in the order they'd be shown, so only the pictures up to the pick are read.
+            var found = false
+            let files = WallpaperStore.pictureFiles(in: folder)
+            let pick = WallpaperStore.order(files, after: current, shuffle: shuffle).first {
+                guard WallpaperStore.looksLikeImage($0) else { return false }
+                found = true
+                return !approvedOnly || approvals.isApproved($0, reread: true)
+            }
             let failure: String?
             if let pick {
                 do { try WallpaperStore.set(pick); failure = nil }
