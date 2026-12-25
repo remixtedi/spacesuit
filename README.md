@@ -141,7 +141,9 @@ build: after each rebuild the switch in Accessibility still looks on but no long
   Visor only uses files whose first bytes are a JPEG, PNG or HEIC header, and skips symlinks. Approved
   pictures are kept as SHA-256 hashes of their contents in `~/Library/Application Support/Spacesuit/Approved pictures.json`,
   so a file swapped in under an approved name isn't used. This guards against accidents, not against
-  software running as you, which could edit that file too.
+  software running as you, which could edit that file too. `Picture hashes.json` next to it remembers the paths and
+  hashes of the pictures in the folder, so the waiting list needn't read them all after each launch. It is never
+  enough to approve or show a picture, and you can delete it.
 - **Comms** was inspired by [pods](https://github.com/superultrainc/pods). It
   sets private CoreAudio properties on the AirPods (`btfo` picks A2DP or Stereo HFP), so a macOS update may
   break it. Instant Mic holds the input open with an IOProc that reads no audio: nothing is recorded or

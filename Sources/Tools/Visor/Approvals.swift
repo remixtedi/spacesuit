@@ -11,10 +11,16 @@ final class Approvals {
 
     let file: URL
     private var hashes: Set<String>
-    /// Hashes by path, reused while size and modification date stay the same, so listing the
-    /// waiting pictures doesn't read every picture in the folder again.
-    /// shortcut: a swap that keeps both size and modification date is missed there; accidents don't do that.
-    private var cache: [String: (size: Int, modified: Date, hash: String)] = [:]
+    /// A picture's hash and the `stamp` its file had when it was read.
+    private struct Hashed: Codable, Equatable { let stamp: [Int], hash: String }
+    /// Hashes by path of the pictures read since launch, reused while the file's stamp stays the same,
+    /// so listing the waiting pictures doesn't read every picture in the folder again.
+    private var cache: [String: Hashed] = [:]
+    /// The same from earlier launches, as in `hashesFile`. Good enough to list what's waiting, never to
+    /// approve or show a picture: a wrong entry can't let one through. Any problem reading it: none.
+    private lazy var saved = (try? Data(contentsOf: hashesFile))
+        .flatMap { try? JSONDecoder().decode([String: Hashed].self, from: $0) } ?? [:]
+    private var hashesFile: URL { file.deletingLastPathComponent().appendingPathComponent("Picture hashes.json") }
 
     init(file: URL = defaultFile) {
         self.file = file
@@ -27,24 +33,42 @@ final class Approvals {
     }
 
     func approve(_ urls: [URL]) throws {
-        let new = Set(urls.compactMap { hash(of: $0) }).subtracting(hashes)
+        let new = Set(urls.compactMap { hash(of: $0, useSaved: false) }).subtracting(hashes)
         guard !new.isEmpty else { return }
         hashes.formUnion(new)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(hashes.sorted()).write(to: file, options: .atomic)
     }
 
-    private func hash(of url: URL, reread: Bool = false) -> String? {
-        var url = url
-        url.removeAllCachedResourceValues() // URLs cache them; the file may have changed since
-        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
-              let size = values.fileSize, let modified = values.contentModificationDate else { return nil }
+    /// Saves the hashes of `pictures`, the whole folder, for the next launch, and drops all others from the file.
+    /// Failing only costs reading the pictures again.
+    func saveHashes(of pictures: [URL]) {
+        guard !pictures.isEmpty else { return } // maybe a disk or share that is away: keep its hashes
+        let paths = Set(pictures.map(\.path))
+        let new = saved.merging(cache) { $1 }.filter { paths.contains($0.key) }
+        guard new != saved, let data = try? JSONEncoder().encode(new) else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if (try? data.write(to: hashesFile, options: .atomic)) != nil { saved = new }
+    }
+
+    private func hash(of url: URL, reread: Bool = false, useSaved: Bool = true) -> String? {
+        guard let stamp = Self.stamp(of: url) else { return nil }
         // A picture known not to be approved is turned down without reading it again.
-        if let hit = cache[url.path], hit.size == size, hit.modified == modified,
+        if let hit = cache[url.path] ?? (useSaved ? saved[url.path] : nil), hit.stamp == stamp,
            !reread || !hashes.contains(hit.hash) { return hit.hash }
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        cache[url.path] = (size, modified, hash)
+        cache[url.path] = Hashed(stamp: stamp, hash: hash)
         return hash
+    }
+
+    /// Changes whenever the file does: a program can set the modification date back, but not the change date.
+    /// nil if it isn't a regular file (reading a link or pipe could go anywhere, or never end).
+    /// shortcut: exFAT and FAT disks have no change date, so there a swap that keeps size and date is missed.
+    private static func stamp(of url: URL) -> [Int]? {
+        var s = stat()
+        guard lstat(url.path, &s) == 0, s.st_mode & S_IFMT == S_IFREG else { return nil }
+        return [Int(s.st_size), Int(s.st_ino), s.st_mtimespec.tv_sec, s.st_mtimespec.tv_nsec,
+                s.st_ctimespec.tv_sec, s.st_ctimespec.tv_nsec]
     }
 }

@@ -235,12 +235,15 @@ final class Visor {
         Self.work.async {
             var failure: String?
             do { try change(folder, approvals) } catch { failure = "\(failureMessage): \(error.localizedDescription)" }
-            let pending = approvedOnly ? WallpaperStore.images(in: folder).filter { !approvals.isApproved($0) } : []
+            let files = approvedOnly ? WallpaperStore.pictureFiles(in: folder) : []
+            // Approved first: most are, and that opens no file whose hash is known.
+            let pending = files.filter { !approvals.isApproved($0) && WallpaperStore.looksLikeImage($0) }
             DispatchQueue.main.async { [weak self] in
                 self?.pending = pending
                 if let failure { self?.error = failure }
                 done?(failure)
             }
+            approvals.saveHashes(of: files) // after the page has its list
         }
     }
 
