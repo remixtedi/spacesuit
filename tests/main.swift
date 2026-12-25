@@ -180,10 +180,18 @@ let tests: [(String, @MainActor () -> Void)] = [
 
 // `scripts/build.sh --test <text>` runs only the tests whose name contains <text>.
 let filter = CommandLine.arguments.dropFirst().first
-for (name, run) in tests where filter.map(name.contains) ?? true {
+// build.sh splits the run over processes with SPACESUIT_TEST_SHARD=<index>/<count>. The Comms tests are
+// dealt out; the rest share settings and the Wallhaven session, so they stay together, in order, in shard 0.
+let shard = ProcessInfo.processInfo.environment["SPACESUIT_TEST_SHARD"]?.split(separator: "/").compactMap { Int($0) }
+func inShard(_ index: Int, _ name: String) -> Bool {
+    guard let shard else { return true }
+    return (name.hasPrefix("test_comms_") ? index % shard[1] : 0) == shard[0]
+}
+for (index, (name, run)) in tests.enumerated() where inShard(index, name) && filter.map(name.contains) ?? true {
     let before = failures
     MainActor.assumeIsolated { run() }  // the runner is on the main thread; Comms tests need the main actor
     print(failures == before ? "ok   \(name)" : "FAIL \(name)")
 }
-print(failures == 0 ? "all tests passed" : "\(failures) check(s) failed")
+// One shard is not the whole run: build.sh says "all tests passed" once every shard has.
+if failures > 0 { print("\(failures) check(s) failed") } else if shard == nil { print("all tests passed") }
 exit(failures == 0 ? 0 : 1)
