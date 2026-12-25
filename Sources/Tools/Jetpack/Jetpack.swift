@@ -268,9 +268,15 @@ func isRightSwipe(_ direction: Double) -> Bool {
 }
 
 var swipeActive = false
-var swipeTracking = false
+// Only a swipe turns the companion tap on, and every way out of a swipe turns it off.
+var swipeTracking = false { didSet { enableCompanion(swipeTracking) } }
 var swipeFired = false
 var swipeTap: CFMachPort?
+var companionTap: CFMachPort?
+// A variable so tests can watch it without a real tap.
+var enableCompanion: (Bool) -> Void = { on in
+    if let t = companionTap { CGEvent.tapEnable(tap: t, enable: on) }
+}
 
 func resetSwipeState() { swipeTracking = false; swipeFired = false }
 
@@ -340,20 +346,42 @@ let swipeCallback: CGEventTapCallBack = { _, type, ev, _ in
     return pass
 }
 
+// The companion tap has its own callback: macOS also reports a tap we turned off ourselves,
+// and a late report must not reset the next swipe.
+let companionCallback: CGEventTapCallBack = { proxy, type, ev, info in
+    if type == .tapDisabledByUserInput || type == .tapDisabledByTimeout {
+        if swipeTracking, AXIsProcessTrusted() { enableCompanion(true) }
+        return Unmanaged.passUnretained(ev)
+    }
+    return swipeCallback(proxy, type, ev, info)
+}
+
+private func addTap(_ types: [Int64], _ callback: @escaping CGEventTapCallBack) -> CFMachPort? {
+    guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                      eventsOfInterest: types.reduce(0) { $0 | CGEventMask(1) << $1 },
+                                      callback: callback, userInfo: nil) else { return nil }
+    CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+    return tap
+}
+
 func installSwipeTap() {
-    let mask = (CGEventMask(1) << kCGSEventGesture) | (CGEventMask(1) << kCGSEventDockControl)
-    guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-                                      options: .defaultTap, eventsOfInterest: mask,
-                                      callback: swipeCallback, userInfo: nil) else {
+    // Every touch on the trackpad makes gesture events, and macOS holds each one until a tap
+    // answers. They matter only during a swipe, so their tap is off the rest of the time.
+    companionTap = companionTap ?? addTap([kCGSEventGesture], companionCallback)
+    enableCompanion(false)
+    // Made second, so it sits in front: gesture events behind a swipe's start wait for our
+    // answer to it, and by then the companion tap is on.
+    // No companion tap: one tap for both.
+    guard let tap = addTap(companionTap == nil ? [kCGSEventGesture, kCGSEventDockControl] : [kCGSEventDockControl],
+                           swipeCallback) else {
         return // Fails until Accessibility is granted and Spacesuit restarted.
     }
     swipeTap = tap
-    let src = CFMachPortCreateRunLoopSource(nil, tap, 0)
-    CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
     // macOS can disable a tap under load without telling the callback. Check every
     // 5 s so swipes don't silently stop until the next restart.
     Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { _ in
         if swipeActive, AXIsProcessTrusted(), !CGEvent.tapIsEnabled(tap: tap) {
+            resetSwipeState() // a swipe's end may have been missed
             CGEvent.tapEnable(tap: tap, enable: true)
         }
     }
