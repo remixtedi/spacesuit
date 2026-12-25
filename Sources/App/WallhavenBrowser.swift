@@ -208,7 +208,7 @@ private struct WallhavenTile: View {
         .help(saved ? "In your wallpapers folder" : "Preview")
         // A popover, not a sheet: it closes when you click anywhere outside it.
         .popover(isPresented: $previewing, arrowEdge: .bottom) {
-            WallhavenPreview(wallpaper: wallpaper).environment(state)
+            WallhavenPreview(wallpaper: wallpaper, image: thumbnail).environment(state)
         }
         .task(id: wallpaper.id) {
             guard let file = try? await Wallhaven.thumbnail(wallpaper, large: large) else { return }
@@ -222,12 +222,13 @@ private struct WallhavenTile: View {
 /// that just closed doesn't delete the file under the same picture opened again. Main thread only.
 private var openPreviews: [String: Int] = [:]
 
-/// Shows the large preview at once, then the full picture when it arrives.
+/// Shows the tile's picture at once, then the full picture when it arrives.
 private struct WallhavenPreview: View {
     let wallpaper: Wallhaven.Wallpaper
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
-    @State private var image: NSImage?
+    /// Starts as the tile's picture; nil if the tile hasn't drawn one yet.
+    @State var image: NSImage?
     @State private var full = false
     /// The downloaded full picture, once it's here.
     @State private var fullFile: URL?
@@ -289,7 +290,7 @@ private struct WallhavenPreview: View {
             }
         }
         .task {
-            if let file = try? await Wallhaven.thumbnail(wallpaper, large: true) {
+            if image == nil, let file = try? await Wallhaven.thumbnail(wallpaper, large: true) {
                 image = await loadThumbnail(file, size: 640)
                 try? FileManager.default.removeItem(at: file)
             }
@@ -300,8 +301,8 @@ private struct WallhavenPreview: View {
             } catch {
                 self.error = "Couldn't load the full picture: \(error.localizedDescription)"
             }
-            // Closed while loading: a file that landed after onDisappear is deleted here.
-            if Task.isCancelled { Wallhaven.discardPreview(wallpaper) }
+            // Closed while loading: a file that landed after onDisappear is deleted here, unless the picture is open again.
+            if Task.isCancelled, openPreviews[wallpaper.id, default: 0] <= 0 { Wallhaven.discardPreview(wallpaper) }
             full = true
         }
     }
