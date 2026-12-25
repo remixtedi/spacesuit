@@ -63,15 +63,15 @@ if [ "${1:-}" = "--test" ]; then
     # -D TESTS: real home paths point into a temp folder, and calls that change the real
     # system (wallpaper agent, Ctrl+arrow shortcuts, usage signal) crash the test run.
     "${SWIFTC[@]}" -D TESTS Sources/Tools/*/*.swift tests/*.swift -o build/spacesuit-tests
-    # Four processes at once, since the tests mostly wait. Each has its own name, so its own settings domain.
+    # Twelve processes at once, since the tests mostly wait. Each has its own name, so its own settings domain.
     pids=()
-    for i in 0 1 2 3; do
+    for i in {0..11}; do
         ln -f build/spacesuit-tests "build/spacesuit-tests-$i"
-        SPACESUIT_TEST_SHARD=$i/4 "build/spacesuit-tests-$i" "${@:2}" > "build/tests-$i.log" 2>&1 &
+        SPACESUIT_TEST_SHARD=$i/12 "build/spacesuit-tests-$i" "${@:2}" > "build/tests-$i.log" 2>&1 &
         pids+=($!)
     done
     passed=true
-    for i in 0 1 2 3; do
+    for i in {0..11}; do
         wait "${pids[$i]}" || { echo "FAIL test process $i (exit $?)" >> "build/tests-$i.log"; passed=false; }
         cat "build/tests-$i.log"
     done
