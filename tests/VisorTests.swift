@@ -68,10 +68,11 @@ func test_rotation_is_off_until_turned_on() {
     check(!Visor().rotating, "a fresh install doesn't touch the wallpaper")
 }
 
-/// Waits for Visor's work queue, then delivers what it posted back to the main queue.
-func drain() {
-    Visor.work.sync {}
-    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+/// Waits until `visor` has done what was asked of it so far and listed the waiting pictures.
+func drain(_ visor: Visor) {
+    var listed = false
+    visor.refreshPending { listed = true }
+    while !listed { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
 }
 
 func picture(_ name: String, in dir: URL, extra: String = "") -> URL {
@@ -116,17 +117,43 @@ func test_approved_only_holds_back_new_pictures() {
     _ = picture("old.jpg", in: folder)
     visor.folder = folder
     visor.setApprovedOnly(true)
-    drain()
+    drain(visor)
     check(visor.pending.isEmpty, "turning approval on approves what's already there")
     let new = picture("new.jpg", in: folder)
     visor.refreshPending()
-    drain()
+    drain(visor)
     check(visor.pending.map(\.lastPathComponent) == [new.lastPathComponent], "a file added outside Spacesuit waits, got \(visor.pending)")
     visor.approve(visor.pending)
-    drain()
+    drain(visor)
     check(visor.pending.isEmpty, "approved pictures stop waiting")
     visor.approvedOnly = false
     UserDefaults.standard.removeObject(forKey: "visor.approvedOnly")
+}
+
+func test_next_does_not_wait_for_a_running_folder_scan() {
+    let dir = emptyFolder(), folder = dir.appendingPathComponent("pictures")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let names = (100..<400).map { "\($0).jpg" }
+    for name in names { _ = picture(name, in: folder, extra: String(repeating: " ", count: 100_000)) }
+    UserDefaults.standard.removeObject(forKey: "visor.rotating")
+    let visor = Visor(approvals: dir.appendingPathComponent("approved.json"))
+    defer { for key in ["folder", "approvedOnly"] { UserDefaults.standard.removeObject(forKey: "visor.\(key)") } }
+    visor.folder = folder
+    visor.approvedOnly = true
+    drain(visor)
+    check(visor.pending.map(\.lastPathComponent) == names, "lists every waiting picture, by name")
+    var order: [String] = []
+    visor.refreshPending { order.append("list") }
+    visor.next { order.append("next") }
+    visor.approve([folder.appendingPathComponent("100.jpg")]) { _ in order.append("approve") }
+    visor.approvedOnly = false // the newest request: nothing waits any more
+    while order.count < 3 { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    check(order.first == "next", "a change goes ahead of the scan asked for before it, got \(order)")
+    check(visor.pending.isEmpty, "older scans that finish later don't bring their list back")
+    visor.approvedOnly = true
+    drain(visor)
+    check(visor.pending.count == names.count - 1, "the approval asked for during the scan counts")
 }
 
 // Visor.next() end to end: a picture in the folder lands in the (temp) wallpaper store.
@@ -184,7 +211,13 @@ func test_next_uses_only_approved_pictures_with_unchanged_contents() {
     check(change(visor) == "d.jpg", "by name too")
 
     // The current picture stops being approved, then goes away.
-    visor.approve([c])
+    visor.approve([picture("b.jpg", in: folder, extra: " new")])
+    check(change(visor) == "b.jpg", "the new b can be approved")
+    visor.approve([picture("a.jpg", in: folder), c])
+    _ = picture("b.jpg", in: folder, extra: " swapped")
+    check(change(visor) == "c.jpg", "goes on by name, not back to the first, when current is no longer approved")
+    check([change(visor), change(visor), change(visor)] == ["d.jpg", "a.jpg", "c.jpg"], "then as usual, without b")
+    try! FileManager.default.removeItem(at: folder.appendingPathComponent("a.jpg"))
     _ = picture("d.jpg", in: folder, extra: " swapped")
     check(change(visor) == "c.jpg", "moves on when current is no longer approved")
     try! FileManager.default.removeItem(at: c)
