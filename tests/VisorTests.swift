@@ -204,10 +204,13 @@ func test_visor_corrects_and_deletes_saved_hashes() {
     check(visor.pending.isEmpty && !text().contains("wrong"), "then the list and the file are put right")
 
     // A long scan of a folder left meanwhile doesn't save over the new folder's hashes.
-    visor.refreshPending()
+    var finished: [String] = []
+    visor.refreshPending { finished.append("old") }
     visor.folder = other
-    drain(visor)
-    drain(visor)
+    visor.refreshPending { finished.append("new") }
+    while finished.count < 2 { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    Visor.work.sync {}
+    check(finished == ["new", "old"], "the older scan ends last")
     check(visor.pending.map(\.lastPathComponent) == ["old.jpg"] && text().contains("old.jpg") && !text().contains("20.jpg"), "only the folder in use is in the file")
     visor.approvedOnly = false
     drain(visor)
