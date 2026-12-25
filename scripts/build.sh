@@ -46,7 +46,20 @@ if [ "${1:-}" = "--test" ]; then
     # -D TESTS: real home paths point into a temp folder, and calls that change the real
     # system (wallpaper agent, Ctrl+arrow shortcuts, usage signal) crash the test run.
     "${SWIFTC[@]}" -D TESTS Sources/Tools/*/*.swift tests/*.swift -o build/spacesuit-tests
-    build/spacesuit-tests "${@:2}"
+    # Four processes at once, since the tests mostly wait. Each has its own name, so its own settings domain.
+    pids=()
+    for i in 0 1 2 3; do
+        ln -f build/spacesuit-tests "build/spacesuit-tests-$i"
+        SPACESUIT_TEST_SHARD=$i/4 "build/spacesuit-tests-$i" "${@:2}" > "build/tests-$i.log" 2>&1 &
+        pids+=($!)
+    done
+    passed=true
+    for i in 0 1 2 3; do
+        wait "${pids[$i]}" || { echo "FAIL test process $i (exit $?)" >> "build/tests-$i.log"; passed=false; }
+        cat "build/tests-$i.log"
+    done
+    $passed || exit 1
+    echo "all tests passed"
     fail() { echo "FAIL $*"; exit 1; }
     # Every test function is listed in tests/main.swift; an unlisted one never runs.
     unlisted=$(comm -23 <(grep -ohE '^(@MainActor )?func test_[A-Za-z0-9_]+' tests/*.swift | sed -E 's/^(@MainActor )?func //' | sort -u) \
