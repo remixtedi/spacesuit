@@ -18,6 +18,7 @@ UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.pr
 
 let tests: [(String, @MainActor () -> Void)] = [
     ("test_wallhaven_size_cap_stops_oversized_downloads", test_wallhaven_size_cap_stops_oversized_downloads), // first: sets the session stub
+    ("test_wallhaven_requests_fail_or_stop_once", test_wallhaven_requests_fail_or_stop_once), // uses that stub
     // Visor
     ("test_applying_sets_one_image_everywhere", test_applying_sets_one_image_everywhere),
     ("test_applying_converts_linked_store", test_applying_converts_linked_store),

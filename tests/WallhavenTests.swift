@@ -108,15 +108,28 @@ func test_wallhaven_refuses_redirects_off_wallhaven() {
     check(results.allowed[targets[2]] == false, "redirect to plain http refused")
 }
 
-/// Answers every request locally with `body` bytes of a JPEG, no Content-Length (like a chunked reply).
+/// Answers every request locally with `body` bytes of a JPEG, no Content-Length (like a chunked reply),
+/// unless `status`, `redirect` or `silent` (never answers) say otherwise.
 final class StubImageServer: URLProtocol {
     nonisolated(unsafe) static var body = 0
+    nonisolated(unsafe) static var status = 200
+    nonisolated(unsafe) static var redirect: URL?
+    nonisolated(unsafe) static var silent = false
+    nonisolated(unsafe) static var stops = 0
     nonisolated(unsafe) static var hits = 0
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Self.hits += 1
-        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+        if Self.silent { return }
+        if let target = Self.redirect {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: nil)!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "image/jpeg"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         var left = Self.body
@@ -127,7 +140,7 @@ final class StubImageServer: URLProtocol {
         }
         client?.urlProtocolDidFinishLoading(self)
     }
-    override func stopLoading() {}
+    override func stopLoading() { Self.stops += 1 }
 }
 
 func test_wallhaven_size_cap_stops_oversized_downloads() {
@@ -163,4 +176,49 @@ func test_wallhaven_size_cap_stops_oversized_downloads() {
     check(!FileManager.default.fileExists(atPath: Wallhaven.cache.appendingPathComponent("zzhuge1-small.jpg").path),
           "nothing of it reaches the disk")
     check(StubImageServer.hits == 2, "both requests went to the local stub, none to the network")
+}
+
+func test_wallhaven_requests_fail_or_stop_once() {
+    // Runs after the size cap test, which put the stub into Wallhaven's session.
+    UserDefaults.standard.set(true, forKey: Wallhaven.enabledKey)
+    defer { UserDefaults.standard.removeObject(forKey: Wallhaven.enabledKey) }
+    StubImageServer.body = 10
+    final class Outcome: @unchecked Sendable { var error: Error? }
+    /// Runs one search, calls `meanwhile` once it started, and returns how it failed (nil: still waiting after 5 s).
+    func failure(_ meanwhile: (Task<Void, Never>) -> Void = { _ in }) -> Error? {
+        let outcome = Outcome(), done = DispatchSemaphore(value: 0)
+        let task = Task {
+            do { _ = try await Wallhaven.search(query: "", sorting: "toplist") } catch { outcome.error = error }
+            done.signal()
+        }
+        meanwhile(task)
+        check(done.wait(timeout: .now() + 5) == .success, "the caller always gets an answer")
+        return outcome.error
+    }
+    func waitUntil(_ condition: () -> Bool) { for _ in 0..<500 where !condition() { usleep(10_000) } }
+
+    StubImageServer.status = 429
+    check(failure()?.localizedDescription.contains("45 requests a minute") == true, "only a 200 is accepted")
+    StubImageServer.status = 200
+
+    let hits = StubImageServer.hits
+    StubImageServer.redirect = URL(string: "https://evil.example/a.jpg")!
+    check(failure()?.localizedDescription == "Wallhaven answered with HTTP 302.", "a redirect to another host ends the request")
+    check(StubImageServer.hits == hits + 1, "the other host is never asked")
+    StubImageServer.redirect = nil
+
+    StubImageServer.silent = true
+    defer { StubImageServer.silent = false }
+    for (way, cancel) in [("closing the preview", { (task: Task<Void, Never>) in task.cancel() }),
+                          ("turning Wallhaven off", { _ in Wallhaven.cancelAll() })] {
+        let hits = StubImageServer.hits, stops = StubImageServer.stops
+        let error = failure { task in
+            waitUntil { StubImageServer.hits > hits }
+            cancel(task)
+        }
+        check((error as? URLError)?.code == .cancelled && error?.localizedDescription == "cancelled", "\(way) cancels a waiting request")
+        waitUntil { StubImageServer.stops > stops }
+        check(StubImageServer.stops == stops + 1, "\(way) stops the transfer itself")
+    }
+    for _ in 0..<200 { check(failure { $0.cancel() } != nil, "a cancel while the request starts isn't lost") }
 }
