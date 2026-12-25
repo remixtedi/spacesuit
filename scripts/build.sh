@@ -36,6 +36,23 @@ build_helper() {
         HELPER_BUILT="$built"
     fi
 }
+# compile swiftc ... -o <output>: runs the command, unless <output> is already there from the same command,
+# sources, compiler and copy of this script. The key is written last, so a failed or interrupted compile is
+# never reused.
+compile() {
+    local out="" key arg prev="" sources=()
+    for arg in "$@"; do
+        [ "$prev" != -o ] || out="$arg"
+        [[ "$arg" != *.swift ]] || sources+=("$arg")
+        prev="$arg"
+    done
+    key=$({ echo "$*"; shasum -a 256 "${sources[@]}" scripts/build.sh; swiftc --version 2>&1; xcodebuild -version; } | shasum -a 256)
+    if [ -f "$out" ] && [ "$(cat "$out.key" 2>/dev/null)" = "$key" ]; then echo "$out is up to date"; return; fi
+    rm -f "$out.key"
+    "$@"
+    echo "$key" > "$out.key"
+}
+SWIFTC=(compile "${SWIFTC[@]}")
 # What Resources/AppIcon.icns is drawn from.
 icon_source_hash() { cat Sources/App/Helmet.swift Sources/App/Theme.swift scripts/make-icon.swift | shasum -a 256 | cut -d' ' -f1; }
 
@@ -92,7 +109,7 @@ if [ "${1:-}" = "--test" ]; then
     echo "search entries all point at settings on their page ($(wc -l <<< "$entries" | tr -d ' '))"
     # The helper over stdio, as an AI app starts it, pointed at a socket nobody listens on.
     build_helper -q
-    swiftc -parse-as-library scripts/mcp-check.swift Sources/Tools/MCP/MCPWire.swift -o build/mcp-check
+    compile swiftc -parse-as-library scripts/mcp-check.swift Sources/Tools/MCP/MCPWire.swift -o build/mcp-check
     # A short path: macOS caps socket paths at 104 bytes, and a deep checkout would exceed it.
     sock_dir=$(mktemp -d /tmp/spacesuit-mcp.XXXXXX)
     SPACESUIT_MCP_SOCKET="$sock_dir/no-app.sock" build/mcp-check "$HELPER_BUILT"
@@ -117,12 +134,16 @@ cp -R NOTICE LICENSE LICENSES "$APP/Contents/Resources/"
 INTENTS=build/intents
 rm -rf "$INTENTS" && mkdir -p "$INTENTS"
 echo '["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutsProvider","AppIntentsPackage"]' > "$INTENTS/protocols.json"
-"${SWIFTC[@]}" -parse-as-library -wmo -module-name Spacesuit Sources/*/*.swift Sources/Tools/*/*.swift -o "$APP/Contents/MacOS/Spacesuit" \
-    -Xfrontend -const-gather-protocols-file -Xfrontend "$INTENTS/protocols.json" -emit-const-values-path "$INTENTS/Spacesuit.swiftconstvalues"
+# Compiled outside the bundle, which is rebuilt and signed every time. The app and the snapshot app each keep their own.
+COMPILED="build/compiled/$(basename "$APP" .app)"
+mkdir -p "$COMPILED"
+"${SWIFTC[@]}" -parse-as-library -wmo -module-name Spacesuit Sources/*/*.swift Sources/Tools/*/*.swift -o "$COMPILED/Spacesuit" \
+    -Xfrontend -const-gather-protocols-file -Xfrontend "$INTENTS/protocols.json" -emit-const-values-path "$COMPILED/Spacesuit.swiftconstvalues"
+cp "$COMPILED/Spacesuit" "$APP/Contents/MacOS/Spacesuit"
 # Shortcuts only lists the app's actions (Sources/App/CommsIntents.swift) if Contents/Resources has
 # Metadata.appintents. Xcode makes it with this tool; it runs the same way outside Xcode.
 ls "$PWD"/Sources/*/*.swift "$PWD"/Sources/Tools/*/*.swift > "$INTENTS/sources.txt"
-echo "$PWD/$INTENTS/Spacesuit.swiftconstvalues" > "$INTENTS/constvalues.txt"
+echo "$PWD/$COMPILED/Spacesuit.swiftconstvalues" > "$INTENTS/constvalues.txt"
 "$(xcrun --find appintentsmetadataprocessor)" --output "$APP/Contents/Resources" \
     --toolchain-dir "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain" --module-name Spacesuit \
     --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" --xcode-version "$(xcodebuild -version | awk '/Build version/ {print $3}')" \
