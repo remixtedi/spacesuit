@@ -55,7 +55,7 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_mcp_clients_build_quoted_commands", test_mcp_clients_build_quoted_commands),
     ("test_mcp_clients_parse_status", test_mcp_clients_parse_status),
     ("test_mcp_clients_add_remove_and_status_run_the_cli", test_mcp_clients_add_remove_and_status_run_the_cli),
-    ("test_mcp_claude_status_is_read_from_its_config_file", test_mcp_claude_status_is_read_from_its_config_file),
+    ("test_mcp_claude_config_file_only_proves_added", test_mcp_claude_config_file_only_proves_added),
     ("test_mcp_connections_check_off_the_main_thread", test_mcp_connections_check_off_the_main_thread),
     // Usage
     ("test_usage_signal_carries_only_the_random_id", test_usage_signal_carries_only_the_random_id),

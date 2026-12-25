@@ -151,68 +151,79 @@ func test_mcp_clients_add_remove_and_status_run_the_cli() {
     check(Date().timeIntervalSince(start) < 5, "stopped promptly")
 }
 
-func test_mcp_claude_status_is_read_from_its_config_file() {
+func test_mcp_claude_config_file_only_proves_added() {
     let bin = fakeCLIs(), manager = FileManager.default
-    let file = userHome.appendingPathComponent(".claude.json"), claudeFolder = userHome.appendingPathComponent(".claude")
-    unsetenv("CLAUDE_CONFIG_DIR")
+    let file = userHome.appendingPathComponent(".claude.json"), claude = userHome.appendingPathComponent(".claude")
+    let inherited = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("CLAUDE") }
+    for key in inherited.keys { unsetenv(key) }
     defer {
-        for url in [bin.deletingLastPathComponent(), file, claudeFolder] { try? manager.removeItem(at: url) }
+        for url in [bin.deletingLastPathComponent(), file, claude] { try? manager.removeItem(at: url) }
+        for (key, value) in inherited { setenv(key, value, 1) }
     }
     let log = bin.appendingPathComponent("claude.log")
-    /// The status, and whether the fake CLI (which has no entry, so says "not added") was asked.
-    func status(_ json: String?, _ action: MCPClients.Action = .check) -> (MCPClientStatus, askedCLI: Bool) {
+    /// Whether "added" came from the file. The fake CLI has no entry, so it answers "not added".
+    func fromFile(_ json: String?, _ action: MCPClients.Action = .check) -> Bool {
         try? manager.removeItem(at: log)
         try? manager.removeItem(at: file)
         if let json { try! json.write(to: file, atomically: true, encoding: .utf8) }
         let status = MCPClients.perform(action, .claudeCode, helper: oddHelper) { MCPClients.find($0, in: [bin], loginShell: nil) }
-        return (status, manager.fileExists(atPath: log.path))
+        let asked = manager.fileExists(atPath: log.path)
+        check(asked ? status == .notAdded || action != .check : status == .added, "the CLI's answer stands, got \(status)")
+        return !asked
     }
-    func config(user: Any? = nil, local: Any? = nil) -> String {
-        var object: [String: Any] = ["numStartups": 3, "mcpServers": ["other": ["command": 5, "env": ["TOKEN": "s3cret"]]]]
-        if let user { object["mcpServers"] = [MCPClient.serverName: user, "other": ["type": "http", "url": "https://x.test"]] }
-        if let local {
-            object["projects"] = [userHome.resolvingSymlinksInPath().path: ["mcpServers": [MCPClient.serverName: local]],
-                                  "/elsewhere": ["mcpServers": [MCPClient.serverName: ["command": "/not/here"]]]]
-        }
-        return String(decoding: try! JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+    let command = String(decoding: try! JSONEncoder().encode(oddHelper), as: UTF8.self)
+    func entry(_ command: String, type: String = #""stdio""#, args: String = "[]", env: String = "{}", more: String = "") -> String {
+        #""spacesuit": {"type": \#(type), "command": \#(command), "args": \#(args), "env": \#(env)\#(more)}"#
     }
-    let ours: [String: Any] = ["type": "stdio", "command": oddHelper, "args": [String](), "env": [String: String]()]
-    let another = ["command": "/other/spacesuit-mcp"]
+    func config(_ entry: String, more: String = "") -> String {
+        #"{"numStartups": 3, "mcpServers": {"other": {"command": 5, "env": {"TOKEN": "s3cret"}}, \#(entry)}\#(more)}"#
+    }
+    let ours = config(entry(command))
+    check(fromFile(ours), "the entry Add writes is enough")
 
-    for (name, json, expected) in [
-        ("user scope", config(user: ours), MCPClientStatus.added),
-        ("another copy, no type", config(user: another), .addedOtherPath("/other/spacesuit-mcp")),
-        ("local scope wins", config(user: ours, local: another), .addedOtherPath("/other/spacesuit-mcp")),
-        ("local scope only", config(local: ours), .added),
-        ("other servers only", config(), .notAdded),
-        ("no servers", "{}", .notAdded),
-    ] {
-        let got = status(json)
-        check(got == (expected, false), "\(name): answered from the file, got \(got)")
-    }
     for (name, json) in [
-        ("missing", nil), ("empty", ""), ("cut short", String(config(user: ours).dropLast(9))), ("not an object", "[]"),
-        ("servers of another shape", #"{"mcpServers": [1]}"#),
-        ("another type", config(user: ["type": "http", "url": "https://x.test", "command": oddHelper])),
-        ("no command", config(user: ["type": "stdio"])), ("a command that isn't text", config(user: ["command": 5])),
+        ("missing", nil), ("empty", ""), ("cut short", String(ours.dropLast(1))), ("not an object", "[]"), ("no servers", "{}"),
+        ("servers of another shape", #"{"mcpServers": ["spacesuit"]}"#), ("another copy", config(entry(#""/other""#))),
+        ("another type", config(entry(command, type: #""http""#))), ("no type", config(#""spacesuit": {"command": \#(command)}"#)),
+        ("a command that isn't text", config(entry("5"))), ("args that aren't a list", config(entry(command, args: #""no""#))),
+        ("args that aren't text", config(entry(command, args: "[5]"))), ("null args", config(entry(command, args: "null"))),
+        ("an environment", config(entry(command, env: #"{"A": 5}"#))),
+        ("a field Add doesn't write", config(entry(command, more: #", "timeout": "x""#))),
+        ("a second entry", config(entry(command) + ", " + entry(#""/other""#))),
+        ("an entry for one folder too", config(entry(command), more: #", "projects": {"/x": {"mcpServers": {\#(entry(#""/other""#))}}}"#)),
+        ("an entry for one folder only", #"{"mcpServers": {}, "projects": {"/x": {"mcpServers": {\#(entry(command))}}}}"#),
     ] as [(String, String?)] {
-        let got = status(json)
-        check(got == (.notAdded, true), "\(name): the CLI is asked, got \(got)")
+        check(!fromFile(json), "\(name): the CLI is asked")
     }
 
-    // Anything that can outrank or move the file sends the question to the CLI.
-    try! manager.createDirectory(at: claudeFolder, withIntermediateDirectories: true)
-    for url in [userHome.appendingPathComponent(".mcp.json"), claudeFolder.appendingPathComponent(".config.json"),
-                MCPClients.claudeManagedFolder] {
-        try! Data("{}".utf8).write(to: url)
-        check(status(config(user: ours)) == (.notAdded, true), "\(url.lastPathComponent): the CLI is asked")
-        try! manager.removeItem(at: url)
+    // Anything that can move or outrank the file, or block the server, sends the question to the CLI.
+    func with(_ url: URL, _ text: String) -> Bool {
+        try! manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try! text.write(to: url, atomically: true, encoding: .utf8)
+        defer { try? manager.removeItem(at: url) }
+        return fromFile(ours)
+    }
+    check(MCPClients.claudeManagedPlaces.count == 5, "the folder, and two apps' preferences for the Mac and the user")
+    for url in [userHome.appendingPathComponent(".mcp.json"), userHome.appendingPathComponent(".git"),
+                claude.appendingPathComponent(".config.json")] + MCPClients.claudeManagedPlaces {
+        check(!with(url, "{}"), "\(url.lastPathComponent): the CLI is asked")
+    }
+    for name in ["settings.json", "settings.local.json", "remote-settings.json"] {
+        let url = claude.appendingPathComponent(name)
+        for rule in [#""deniedMcpServers": [{"serverName": "spacesuit"}]"#, #""deniedMcpServers": [{"serverCommand": ["/x"]}]"#,
+                     #""allowedMcpServers": []"#, #""managedMcpServers": {}"#, #""disableLocalMcpServers": true"#,
+                     #""strictPluginOnlyCustomization": ["mcp"]"#, #""deniedMcpServers": [{"serverName": "\u0073pacesuit"}]"#] {
+            check(!with(url, "{\(rule)}"), "\(name) with \(rule): the CLI is asked")
+        }
+        check(with(url, #"{"deniedMcpServers": [{"serverName": "other"}, {"serverUrl": "*"}], "permissions": {"allow": ["mcp__spacesuit"]}}"#),
+              "\(name): rules that can't match the helper don't matter")
     }
     setenv("CLAUDE_CONFIG_DIR", "/elsewhere", 1)
-    check(status(config(user: ours)) == (.notAdded, true), "CLAUDE_CONFIG_DIR: the CLI is asked")
+    check(!fromFile(ours), "CLAUDE_CONFIG_DIR: the CLI is asked")
     unsetenv("CLAUDE_CONFIG_DIR")
 
-    check(status(config(user: ours), .add) == (.added, true), "Add runs the CLI, then reads the file")
+    check(!fromFile(ours, .add), "Add reads its result back from the CLI")
+    check(!fromFile(ours, .remove), "so does Remove")
     check(MCPClients.perform(.check, .claudeCode, helper: oddHelper, find: { _ in nil }) == .notFound,
           "no CLI: not found, whatever the file says")
 }

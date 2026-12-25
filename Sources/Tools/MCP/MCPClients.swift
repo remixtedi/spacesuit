@@ -3,9 +3,9 @@ import Observation
 
 // "Connect an AI app" under the MCP switch: hands out the commands that add spacesuit-mcp to
 // Claude Code and Codex, and runs them only when the user clicks Add or Remove. Spacesuit itself
-// uses no network here, but `claude mcp get` does (it checks the server's health), so Claude Code's
-// status is read from its config file when that can answer. The CLIs are run with an argument
-// array, never through a shell.
+// uses no network here, but `claude mcp get` does (it checks the server's health), so it is skipped
+// when Claude Code's config file already shows our entry. The CLIs are run with an argument array,
+// never through a shell.
 
 /// An AI app with an `mcp add/remove/get` command line.
 enum MCPClient: String, CaseIterable {
@@ -84,14 +84,28 @@ enum MCPClientStatus: Equatable {
     }
 }
 
-/// The parts of Claude Code's ~/.claude.json that say where our server entry points. The file can
-/// hold secrets, so no other server, setting or part of our entry is decoded.
+/// Our entry in Claude Code's ~/.claude.json, only if it has exactly the fields `claude mcp add`
+/// writes: Claude Code ignores an entry with a field it can't read. The file can hold secrets, so
+/// no other server or setting is decoded.
 private struct ClaudeConfig: Decodable {
-    struct Entry: Decodable { var type: String?, command: String? }
-    struct Servers: Decodable { var spacesuit: Entry? }  // named as MCPClient.serverName
-    struct Project: Decodable { var mcpServers: Servers? }
-    var mcpServers: Servers?
-    var projects: [String: Project]?
+    struct Servers: Decodable { var spacesuit: Entry }  // named as MCPClient.serverName
+    struct Entry: Decodable {
+        let type, command: String, args: [String], env: [String: Never]
+        enum CodingKeys: CodingKey { case type, command, args, env }
+        struct Skipped: Decodable {}
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            type = try fields.decode(String.self, forKey: .type)
+            command = try fields.decode(String.self, forKey: .command)
+            args = try fields.decode([String].self, forKey: .args)
+            env = try fields.decode([String: Never].self, forKey: .env)
+            guard try [String: Skipped](from: decoder).count == 4 else {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown field"))
+            }
+        }
+    }
+    var mcpServers: Servers
 }
 
 enum MCPClients {
@@ -198,27 +212,47 @@ enum MCPClients {
         return Result(exitCode: process.terminationStatus, output: lock.withLock { String(decoding: data, as: UTF8.self) })
     }
 
-    /// Where an administrator's MCP servers and rules go, which rank above the user's own.
-    static let claudeManagedFolder = isTestBuild ? userHome.appendingPathComponent("ClaudeCode")
-        : URL(fileURLWithPath: "/Library/Application Support/ClaudeCode")
+    /// Where an administrator's rules for Claude Code can be.
+    static let claudeManagedPlaces: [URL] = {
+        let library = isTestBuild ? userHome.appendingPathComponent("Managed") : URL(fileURLWithPath: "/Library")
+        return ["Application Support/ClaudeCode"].map(library.appendingPathComponent)
+            + ["", "\(NSUserName())/"].flatMap { user in
+                ["claudecode", "claudefordesktop"].map {
+                    library.appendingPathComponent("Managed Preferences/\(user)com.anthropic.\($0).plist")
+                }
+            }
+    }()
 
-    /// What `claude mcp get spacesuit` would answer from the home folder, read from Claude Code's
-    /// config file. Nil when the file can't say for sure; then ask the CLI. Never writes the file.
-    static func claudeFileStatus(helper: String) -> MCPClientStatus? {
-        // Any of these can move the config or outrank it: a .mcp.json here or in a folder above
-        // (once approved), the old config file name, an administrator's config.
+    /// Words in Claude Code's settings that can hide our server: an allowlist, a rule on its name or
+    /// command, or an organization's lock. The last could spell any of them.
+    private static let claudeBlockWords = [
+        "allowedMcpServers", "\"\(MCPClient.serverName)\"", "serverCommand", "managedMcpServers",
+        "disableLocalMcpServers", "strictPluginOnlyCustomization", "\\u",
+    ]
+
+    /// Whether Claude Code's config file proves that `claude mcp get` would show this copy's entry.
+    /// False means "ask the CLI", never "not added". Never writes the file.
+    static func claudeFileShowsAdded(helper: String) -> Bool {
+        let files = FileManager.default, claude = userHome.appendingPathComponent(".claude")
+        // These can move the config, outrank it or add rules: a .mcp.json or a git repository here or
+        // in a folder above, the old config file name, an administrator.
         let folders = sequence(first: userHome) { $0.path == "/" ? nil : $0.deletingLastPathComponent() }
-        let others = folders.map { $0.appendingPathComponent(".mcp.json") }
-            + [userHome.appendingPathComponent(".claude/.config.json"), claudeManagedFolder]
-        guard ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] == nil,
-              !others.contains(where: { FileManager.default.fileExists(atPath: $0.path) }),
-              let data = try? Data(contentsOf: userHome.appendingPathComponent(".claude.json")),
-              let config = try? JSONDecoder().decode(ClaudeConfig.self, from: data) else { return nil }
-        // An entry for the home folder itself (local scope) wins over the one for all projects (user scope).
-        guard let entry = config.projects?[userHome.resolvingSymlinksInPath().path]?.mcpServers?.spacesuit
-                ?? config.mcpServers?.spacesuit else { return .notAdded }
-        guard entry.type ?? "stdio" == "stdio", let command = entry.command, !command.isEmpty else { return nil }
-        return command == helper ? .added : .addedOtherPath(command)
+        let others = folders.flatMap { [$0.appendingPathComponent(".mcp.json"), $0.appendingPathComponent(".git")] }
+            + [claude.appendingPathComponent(".config.json")] + claudeManagedPlaces
+        guard !ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("CLAUDE") }),
+              !others.contains(where: { files.fileExists(atPath: $0.path) }) else { return false }
+        for name in ["settings.json", "settings.local.json", "remote-settings.json"] {
+            let file = claude.appendingPathComponent(name)
+            guard files.fileExists(atPath: file.path) else { continue }
+            guard let text = try? Data(contentsOf: file),
+                  !claudeBlockWords.contains(where: { text.range(of: Data($0.utf8)) != nil }) else { return false }
+        }
+        // The name twice could be a second entry that wins, such as one for the home folder only.
+        let name = Data("\"\(MCPClient.serverName)\"".utf8)
+        guard let data = try? Data(contentsOf: userHome.appendingPathComponent(".claude.json")),
+              let found = data.range(of: name), data.range(of: name, in: found.upperBound..<data.endIndex) == nil,
+              let entry = try? JSONDecoder().decode(ClaudeConfig.self, from: data).mcpServers.spacesuit else { return false }
+        return entry.type == "stdio" && entry.command == helper
     }
 
     enum Action { case check, add, remove }
@@ -236,7 +270,7 @@ enum MCPClients {
             let result = run(cli, arguments)
             guard result.exitCode == 0 else { return .failed(MCPClient.trimmed(result.output)) }
         }
-        if client == .claudeCode, let status = claudeFileStatus(helper: helper) { return status }
+        if action == .check, client == .claudeCode, claudeFileShowsAdded(helper: helper) { return .added }
         let got = run(cli, client.getArguments)
         return client.status(exitCode: got.exitCode, output: got.output, helper: helper)
     }
