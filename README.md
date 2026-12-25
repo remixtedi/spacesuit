@@ -154,8 +154,9 @@ build: after each rebuild the switch in Accessibility still looks on but no long
   it. Turn it off in Settings › General › Privacy: that also deletes the random ID.
 - **Wallhaven downloads** are the only other part of Spacesuit that uses the network, and they are off until you
   turn them on and accept wallhaven.cc's terms. Requests go only to wallhaven.cc over HTTPS, as a guest
-  with no API key, cookies or cache. Previews are kept in a temporary folder and deleted when you close
-  them, turn the feature off, or quit; a picture reaches your wallpapers folder only when you press Download.
+  with no API key or cookies, and nothing cached between visits. Thumbnails stay in memory (about 16 MB at most)
+  and previews in a temporary folder; both are deleted when you close them, turn the feature off, or quit.
+  A picture reaches your wallpapers folder only when you press Download.
 
 ## Shipping a build to other people
 

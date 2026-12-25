@@ -242,7 +242,7 @@ private struct WallhavenStrip: View {
         VStack(alignment: .leading, spacing: 12) {
             if !feed.results.isEmpty {
                 SectionLabel(text: "Top this month").padding(.horizontal, 4)
-                WallhavenGrid(results: Array(feed.results.prefix(10)),
+                WallhavenGrid(results: Array(feed.results.prefix(10)), thumbnails: feed.thumbnails,
                               columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5))
             } else if feed.searching {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
@@ -335,10 +335,15 @@ private struct WallhavenConsent: View {
 /// any app can write to, and decoding it here would put a crafted image inside Spacesuit,
 /// which holds the Accessibility permission.
 func loadThumbnail(_ url: URL, size: CGFloat = 168) async -> NSImage? {
-    guard url.isFileURL else { return nil }
+    guard url.isFileURL, !Task.isCancelled else { return nil }
     let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: size, height: size),
                                                scale: 2, representationTypes: .thumbnail)
-    return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+    // QuickLook draws a few at a time: a view that is gone must not keep the visible ones waiting.
+    return await withTaskCancellationHandler {
+        try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+    } onCancel: {
+        QLThumbnailGenerator.shared.cancel(request)
+    }
 }
 
 extension VisorPane {

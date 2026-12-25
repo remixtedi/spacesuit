@@ -163,4 +163,26 @@ func test_wallhaven_size_cap_stops_oversized_downloads() {
     check(!FileManager.default.fileExists(atPath: Wallhaven.cache.appendingPathComponent("zzhuge1-small.jpg").path),
           "nothing of it reaches the disk")
     check(StubImageServer.hits == 2, "both requests went to the local stub, none to the network")
+
+    // Tiles: the bytes come back without touching the disk, and each draw gets a file of its own.
+    func files() -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: Wallhaven.cache.path)) ?? []) }
+    final class Tile: @unchecked Sendable { var data: Data?; var files: [URL] = []; var offError: Error? }
+    let tile = Tile(), done = DispatchSemaphore(value: 0), before = files()
+    StubImageServer.body = 10_000
+    Task {
+        tile.data = try? await Wallhaven.thumbnailData(wallpaper("zztile1"), large: true)
+        done.signal()
+    }
+    done.wait()
+    check(tile.data?.count == 10_000 && files() == before, "a tile's thumbnail is fetched without leaving a file")
+    Task {
+        for _ in 1...2 { if let file = try? await Wallhaven.drawable(tile.data ?? Data()) { tile.files.append(file) } }
+        UserDefaults.standard.set(false, forKey: Wallhaven.enabledKey)
+        do { _ = try await Wallhaven.drawable(Data(count: 1)) } catch { tile.offError = error }
+        done.signal()
+    }
+    done.wait()
+    check(Set(tile.files).count == 2, "two draws of one picture never share a file")
+    tile.files.forEach { try? FileManager.default.removeItem(at: $0) }
+    check(tile.offError != nil && files() == before, "nothing is written once Wallhaven is off")
 }

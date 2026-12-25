@@ -11,7 +11,8 @@ enum Wallhaven {
     static let off = WallhavenError(errorDescription: "Wallhaven is turned off.")
 
     /// No cookies, cache or credentials, even in memory: wallhaven can't recognize the Mac
-    /// between requests beyond its IP address.
+    /// between requests beyond its IP address. (An open page or window does keep the thumbnails it
+    /// fetched, see WallhavenFeed.thumbnails; they only save requests and add nothing to one.)
     static let configuration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieAcceptPolicy = .never
@@ -129,6 +130,20 @@ enum Wallhaven {
                                 as: thumbnailName(wallpaper, large: large), limit: thumbnailLimit)
     }
 
+    /// The same preview as bytes, never written to disk here: a tile keeps them while its page or window is open.
+    static func thumbnailData(_ wallpaper: Wallpaper, large: Bool) async throws -> Data {
+        guard destination(for: wallpaper, in: cache) != nil else { throw unexpected }
+        return try await image(large ? wallpaper.thumbs.large : wallpaper.thumbs.small, limit: thumbnailLimit)
+    }
+
+    /// Writes a tile's thumbnail to a file of its own for QuickLook, so no other tile or preview of the
+    /// same picture can delete it mid-draw. The caller deletes it once drawn. Async to stay off the main thread.
+    static func drawable(_ thumbnail: Data) async throws -> URL {
+        let file = cache.appendingPathComponent("\(UUID().uuidString).jpg")
+        try write(thumbnail, to: file)
+        return file
+    }
+
     /// Deletes what the preview window cached for `wallpaper`: the full picture and the large preview.
     /// Thumbnails are already gone: tiles and previews delete them once drawn.
     static func discardPreview(_ wallpaper: Wallpaper) {
@@ -167,10 +182,18 @@ enum Wallhaven {
     }
 
     private static func fetch(_ url: URL, to target: URL, limit: Int) async throws {
+        try write(try await image(url, limit: limit), to: target)
+    }
+
+    private static func image(_ url: URL, limit: Int) async throws -> Data {
         let (data, response) = try await get(url, limit: limit)
         guard response.mimeType?.hasPrefix("image/") == true else {
             throw WallhavenError(errorDescription: "Wallhaven didn't send an image.")
         }
+        return data
+    }
+
+    private static func write(_ data: Data, to target: URL) throws {
         guard enabled else { throw off } // turned off mid-request: don't recreate the deleted cache
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         try data.write(to: target, options: .atomic)
