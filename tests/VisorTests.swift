@@ -96,62 +96,123 @@ func test_approvals_follow_file_contents() {
 }
 
 func test_saved_hashes_only_shorten_the_waiting_list() {
-    let dir = emptyFolder(), folder = dir.appendingPathComponent("pictures"), other = dir.appendingPathComponent("other")
+    let dir = emptyFolder(), folder = dir.appendingPathComponent("pictures")
     defer { try? FileManager.default.removeItem(at: dir) }
-    for sub in [folder, other] { try! FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true) }
+    try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let list = dir.appendingPathComponent("approved.json"), saved = dir.appendingPathComponent("Picture hashes.json")
-    let a = picture("a.jpg", in: folder), b = picture("b.jpg", in: folder), evil = picture("e.jpg", in: other)
-    // A launch that lists the folder: what Visor does when its page opens.
-    func launch(_ pictures: [URL]) -> Approvals {
+    let a = picture("a.jpg", in: folder), b = picture("b.jpg", in: folder), c = picture("c.jpg", in: folder)
+    // A launch that reads the pictures and saves their hashes.
+    func launch(_ pictures: [URL]) {
         let approvals = Approvals(file: list)
         pictures.forEach { _ = approvals.isApproved($0) }
         approvals.saveHashes(of: pictures)
-        return approvals
     }
     func entries() -> [String: [String: Any]] {
         (try? JSONSerialization.jsonObject(with: Data(contentsOf: saved))) as? [String: [String: Any]] ?? [:]
     }
-    func edit(_ change: (inout [String: [String: Any]]) -> Void) {
-        var all = entries()
-        change(&all)
-        try! JSONSerialization.data(withJSONObject: all).write(to: saved)
-    }
     try! Approvals(file: list).approve([a])
-    _ = launch([a, b, evil])
-    let hashA = entries()[a.path]!["hash"]!, hashEvil = entries()[evil.path]!["hash"]!
+    launch([a, b, c])
     check(entries().count == 3, "every picture's hash is saved")
+    let fresh = Approvals(file: list)
+    check(fresh.seemsApproved(a) == true && fresh.seemsApproved(b) == false, "a new launch knows them")
+    check(!fresh.wasRead(a) && !fresh.wasRead(b), "without reading the pictures")
 
-    // Wrong hashes in the file: b's says it is the approved a.
-    edit { $0[b.path]!["hash"] = hashA }
-    check(Approvals(file: list).isApproved(b), "the list trusts the saved hash (so it didn't read b)")
-    check(!Approvals(file: list).isApproved(b, reread: true), "a picture about to be shown is read, whatever was saved")
-    edit { $0[b.path]!["hash"] = hashEvil }
-    let approving = Approvals(file: list)
-    try! approving.approve([b])
-    check(approving.isApproved(b) && approving.isApproved(b, reread: true), "approving reads b and forgets the wrong hash")
-    let after = launch([a, evil])
-    check(!after.isApproved(evil) && !after.isApproved(evil, reread: true), "approving b approved b's contents, not the saved hash")
-    check(Set(entries().keys) == [a.path, evil.path], "hashes of pictures no longer listed are dropped")
+    // The file says b is the approved a, and c is something else.
+    var wrong = entries()
+    wrong[b.path]!["hash"] = wrong[a.path]!["hash"]
+    wrong[c.path]!["hash"] = "wrong"
+    try! JSONSerialization.data(withJSONObject: wrong).write(to: saved)
+    let misled = Approvals(file: list)
+    check(misled.seemsApproved(b) == true, "the list believes the file")
+    check(!misled.isApproved(b, reread: true) && !misled.isApproved(b), "a change of picture doesn't")
+    try! misled.approve([c])
+    check(misled.isApproved(c, reread: true), "approving reads the picture")
+    launch([a, c])
+    check(Set(entries().keys) == [a.path, c.path], "hashes of pictures no longer in the folder are dropped")
 
     // Swapped between launches, with the same size and modification date.
     let modified = [FileAttributeKey.modificationDate: Date(timeIntervalSinceReferenceDate: 700_000_000)]
     try! FileManager.default.setAttributes(modified, ofItemAtPath: a.path)
-    check(launch([a]).isApproved(a), "approved before the swap")
+    launch([a])
+    check(Approvals(file: list).seemsApproved(a) == true, "approved before the swap")
     let handle = try! FileHandle(forWritingTo: a) // in place, so the inode stays too
     try! handle.write(contentsOf: jpegBytes + Data("X.jpg".utf8))
     try! handle.close()
     try! FileManager.default.setAttributes(modified, ofItemAtPath: a.path)
-    check(!Approvals(file: list).isApproved(a), "a swap between launches is noticed")
+    check(Approvals(file: list).seemsApproved(a) == nil, "a swap between launches is noticed")
 
-    _ = launch([])
+    launch([])
     check(entries().count == 1, "an empty list (a disk that is away) keeps the hashes")
-    for broken in ["", "{", "[]", "{\"\(b.path)\":{\"size\":1}}", "{\"\(b.path)\":{\"stamp\":[],\"hash\":\"\"}}"] {
+    for broken in ["", "{", "[]", "{\"\(c.path)\":{\"size\":1}}", "{\"\(c.path)\":{\"stamp\":[],\"hash\":\"\"}}"] {
         try! Data(broken.utf8).write(to: saved)
-        check(launch([b]).isApproved(b) && entries()[b.path] != nil, "a broken file is replaced: \(broken)")
+        check(Approvals(file: list).seemsApproved(c) == nil, "nothing known from a broken file: \(broken)")
+        launch([c])
+        check(entries()[c.path]?["hash"] as? String != "", "and it is replaced")
     }
     try! FileManager.default.removeItem(at: saved)
-    try! FileManager.default.createDirectory(at: saved, withIntermediateDirectories: true) // can't be read or written
-    check(launch([b]).isApproved(b), "no usable file: pictures are read again")
+    try! FileManager.default.createDirectory(at: saved.appendingPathComponent("x"), withIntermediateDirectories: true) // can't be read or written
+    launch([c])
+    check(Approvals(file: list).isApproved(c), "no usable file: pictures are read again")
+}
+
+func test_visor_corrects_and_deletes_saved_hashes() {
+    let dir = emptyFolder(), folder = dir.appendingPathComponent("pictures"), other = dir.appendingPathComponent("other")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for sub in [folder, other] { try! FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true) }
+    let list = dir.appendingPathComponent("approved.json"), saved = dir.appendingPathComponent("Picture hashes.json")
+    func text() -> String { (try? String(contentsOf: saved, encoding: .utf8)) ?? "" }
+    let names = (10..<40).map { "\($0).jpg" }
+    for name in names { _ = picture(name, in: folder, extra: String(repeating: " ", count: 100_000)) }
+    _ = picture("old.jpg", in: other)
+    try! FileManager.default.createDirectory(at: WallpaperStore.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try! PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .binary, options: 0).write(to: WallpaperStore.file)
+    UserDefaults.standard.removeObject(forKey: "visor.rotating")
+    func launch() -> Visor {
+        let visor = Visor(approvals: list)
+        visor.folder = folder
+        visor.approvedOnly = true
+        drain(visor)
+        drain(visor) // what the first list left to do
+        return visor
+    }
+    defer { for key in ["folder", "approvedOnly"] { UserDefaults.standard.removeObject(forKey: "visor.\(key)") } }
+    check(launch().pending.count == names.count && text().contains("10.jpg"), "all wait, and their hashes are saved")
+
+    // Approve All right after a launch, before the pictures are read again.
+    var visor = Visor(approvals: list), order: [String] = []
+    visor.refreshPending()
+    visor.approve(names.map(folder.appendingPathComponent)) { _ in order.append("approve") }
+    visor.next { order.append("next") }
+    while order.count < 2 { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    check(order == ["next", "approve"], "a change goes ahead of a long approval, got \(order)")
+    check(visor.error == nil && visor.current?.lastPathComponent == "10.jpg", "and uses what is approved so far, got \(visor.error ?? "")")
+    check(Set(names.map(folder.appendingPathComponent).filter { Approvals(file: list).isApproved($0) }).count == names.count, "all approvals are kept")
+
+    // A wrong hash in the file lists an approved picture as waiting, until it is read.
+    visor = launch()
+    check(visor.pending.isEmpty, "nothing waits any more")
+    var wrong = (try! JSONSerialization.jsonObject(with: Data(contentsOf: saved))) as! [String: [String: Any]]
+    wrong[wrong.keys.first { $0.hasSuffix("20.jpg") }!]!["hash"] = "wrong"
+    try! JSONSerialization.data(withJSONObject: wrong).write(to: saved)
+    visor = Visor(approvals: list)
+    var listed: [URL]?
+    visor.refreshPending { listed = visor.pending }
+    while listed == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.001)) }
+    check(listed?.map(\.lastPathComponent) == ["20.jpg"], "listed on the word of the file, got \(listed!.count)")
+    let limit = Date().addingTimeInterval(5)
+    while !visor.pending.isEmpty || text().contains("wrong"), Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    check(visor.pending.isEmpty && !text().contains("wrong"), "then the list and the file are put right")
+
+    // A long scan of a folder left meanwhile doesn't save over the new folder's hashes.
+    visor.refreshPending()
+    visor.folder = other
+    drain(visor)
+    drain(visor)
+    check(visor.pending.map(\.lastPathComponent) == ["old.jpg"] && text().contains("old.jpg") && !text().contains("20.jpg"), "only the folder in use is in the file")
+    visor.approvedOnly = false
+    drain(visor)
+    drain(visor)
+    check(!FileManager.default.fileExists(atPath: saved.path), "turning approval off deletes the file")
 }
 
 func test_copy_into_folder_never_overwrites() {

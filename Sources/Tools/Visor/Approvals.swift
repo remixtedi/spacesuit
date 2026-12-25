@@ -11,15 +11,19 @@ final class Approvals {
 
     let file: URL
     private var hashes: Set<String>
+    /// Approved, but not in `file` yet.
+    private var unsaved = false
     /// A picture's hash and the `stamp` its file had when it was read.
     private struct Hashed: Codable, Equatable { let stamp: [Int], hash: String }
     /// Hashes by path of the pictures read since launch, reused while the file's stamp stays the same,
     /// so listing the waiting pictures doesn't read every picture in the folder again.
     private var cache: [String: Hashed] = [:]
-    /// The same from earlier launches, as in `hashesFile`. Good enough to list what's waiting, never to
-    /// approve or show a picture: a wrong entry can't let one through. Any problem reading it: none.
+    /// The same from earlier launches, as they were in `hashesFile`. Used only by `seemsApproved`, so a wrong
+    /// one can't approve or show a picture. Any problem reading the file: none.
     private lazy var saved = (try? Data(contentsOf: hashesFile))
         .flatMap { try? JSONDecoder().decode([String: Hashed].self, from: $0) } ?? [:]
+    /// What `hashesFile` holds now.
+    private lazy var written = saved
     private var hashesFile: URL { file.deletingLastPathComponent().appendingPathComponent("Picture hashes.json") }
 
     init(file: URL = defaultFile) {
@@ -32,29 +36,55 @@ final class Approvals {
         hash(of: url, reread: reread).map(hashes.contains) ?? false
     }
 
+    /// Whether the hash known for `url` is approved, without reading the picture, or nil if none is known.
+    /// Only for the waiting list: the hash may come from the file earlier launches saved.
+    func seemsApproved(_ url: URL) -> Bool? {
+        guard let hit = cache[url.path] ?? saved[url.path], hit.stamp == Self.stamp(of: url) else { return nil }
+        return hashes.contains(hit.hash)
+    }
+
+    /// Whether approving `url` needn't read it.
+    func wasRead(_ url: URL) -> Bool {
+        cache[url.path].map { $0.stamp == Self.stamp(of: url) } ?? false
+    }
+
     func approve(_ urls: [URL]) throws {
-        let new = Set(urls.compactMap { hash(of: $0, useSaved: false) }).subtracting(hashes)
-        guard !new.isEmpty else { return }
-        hashes.formUnion(new)
+        urls.forEach(approveUntilQuit)
+        guard unsaved else { return }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(hashes.sorted()).write(to: file, options: .atomic)
+        unsaved = false
+    }
+
+    /// Counts at once, but isn't written to `file` before the next `approve`.
+    func approveUntilQuit(_ url: URL) {
+        // Skips what is approved already, so approving a whole folder again needn't read it.
+        guard seemsApproved(url) != true, let hash = hash(of: url) else { return }
+        if hashes.insert(hash).inserted { unsaved = true }
     }
 
     /// Saves the hashes of `pictures`, the whole folder, for the next launch, and drops all others from the file.
     /// Failing only costs reading the pictures again.
     func saveHashes(of pictures: [URL]) {
-        guard !pictures.isEmpty else { return } // maybe a disk or share that is away: keep its hashes
-        let paths = Set(pictures.map(\.path))
-        let new = saved.merging(cache) { $1 }.filter { paths.contains($0.key) }
-        guard new != saved, let data = try? JSONEncoder().encode(new) else { return }
+        guard let first = pictures.first else { return } // maybe a disk that is away: keep its hashes
+        // Other disks may keep no change date (exFAT) or only whole seconds (HFS+), and miss a swap.
+        guard (try? first.resourceValues(forKeys: [.volumeTypeNameKey]))?.volumeTypeName == "apfs" else { return forgetHashes() }
+        let new = Dictionary(pictures.compactMap { url in (cache[url.path] ?? saved[url.path]).map { (url.path, $0) } }) { $1 }
+        guard new != written, let data = try? JSONEncoder().encode(new) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if (try? data.write(to: hashesFile, options: .atomic)) != nil { saved = new }
+        if (try? data.write(to: hashesFile, options: .atomic)) != nil { written = new }
     }
 
-    private func hash(of url: URL, reread: Bool = false, useSaved: Bool = true) -> String? {
+    /// Deletes the saved hashes, which also hold the pictures' paths.
+    func forgetHashes() {
+        try? FileManager.default.removeItem(at: hashesFile)
+        written = [:]
+    }
+
+    private func hash(of url: URL, reread: Bool = false) -> String? {
         guard let stamp = Self.stamp(of: url) else { return nil }
         // A picture known not to be approved is turned down without reading it again.
-        if let hit = cache[url.path] ?? (useSaved ? saved[url.path] : nil), hit.stamp == stamp,
+        if let hit = cache[url.path], hit.stamp == stamp,
            !reread || !hashes.contains(hit.hash) { return hit.hash }
         // In 1 MB blocks: mapping the file takes twice as long if it isn't in the disk cache, bigger blocks take more memory.
         var sha = SHA256()
@@ -74,7 +104,6 @@ final class Approvals {
 
     /// Changes whenever the file does: a program can set the modification date back, but not the change date.
     /// nil if it isn't a regular file (reading a link or pipe could go anywhere, or never end).
-    /// shortcut: exFAT and FAT disks have no change date, so there a swap that keeps size and date is missed.
     private static func stamp(of url: URL) -> [Int]? {
         var s = stat()
         guard lstat(url.path, &s) == 0, s.st_mode & S_IFMT == S_IFREG else { return nil }

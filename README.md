@@ -143,7 +143,7 @@ build: after each rebuild the switch in Accessibility still looks on but no long
   so a file swapped in under an approved name isn't used. This guards against accidents, not against
   software running as you, which could edit that file too. `Picture hashes.json` next to it remembers the paths and
   hashes of the pictures in the folder, so the waiting list needn't read them all after each launch. It is never
-  enough to approve or show a picture, and you can delete it.
+  enough to approve or show a picture, and is deleted when you turn off **Only use approved pictures**.
 - **Comms** was inspired by [pods](https://github.com/superultrainc/pods). It
   sets private CoreAudio properties on the AirPods (`btfo` picks A2DP or Stereo HFP), so a macOS update may
   break it. Instant Mic holds the input open with an IOProc that reads no audio: nothing is recorded or
