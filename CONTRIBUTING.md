@@ -60,7 +60,7 @@ scripts/            build.sh, make-icon.sh
 - **Hardened runtime:** the app must stay signed with the hardened runtime. `build.sh` fails if it isn't.
 - **Tests stay off the real system:** the test build points home paths into a temp folder and stops
   if a test changes the real Ctrl+arrow shortcuts or sends a usage signal.
-- **MCP helper:** `--test` builds `mcp/` and talks to the helper over stdio, checking its tool list and
+- **MCP helper:** `--test` builds `mcp/` (or reuses a build of the same sources from `~/Library/Caches/spacesuit-build`) and talks to the helper over stdio, checking its tool list and
   that every tool says so when Spacesuit isn't running. A new tool goes in `MCPTool` (MCPWire.swift) and
   `MCPCommand` (MCP.swift). Agents may change whatever the Jetpack, Comms and Visor pages can, on the live
   model (never only in UserDefaults, or the page goes stale), and nothing in Settings › General. A new setting
