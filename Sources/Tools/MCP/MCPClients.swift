@@ -2,8 +2,10 @@ import Foundation
 import Observation
 
 // "Connect an AI app" under the MCP switch: hands out the commands that add spacesuit-mcp to
-// Claude Code and Codex, and runs them only when the user clicks Add or Remove. Nothing here
-// uses the network; the CLIs are run with an argument array, never through a shell.
+// Claude Code and Codex, and runs them only when the user clicks Add or Remove. Spacesuit itself
+// uses no network here, but `claude mcp get` does (it checks the server's health), so Claude Code's
+// status is read from its config file when that can answer. The CLIs are run with an argument
+// array, never through a shell.
 
 /// An AI app with an `mcp add/remove/get` command line.
 enum MCPClient: String, CaseIterable {
@@ -80,6 +82,16 @@ enum MCPClientStatus: Equatable {
         default: false
         }
     }
+}
+
+/// The parts of Claude Code's ~/.claude.json that say where our server entry points. The file can
+/// hold secrets, so no other server, setting or part of our entry is decoded.
+private struct ClaudeConfig: Decodable {
+    struct Entry: Decodable { var type: String?, command: String? }
+    struct Servers: Decodable { var spacesuit: Entry? }  // named as MCPClient.serverName
+    struct Project: Decodable { var mcpServers: Servers? }
+    var mcpServers: Servers?
+    var projects: [String: Project]?
 }
 
 enum MCPClients {
@@ -186,6 +198,29 @@ enum MCPClients {
         return Result(exitCode: process.terminationStatus, output: lock.withLock { String(decoding: data, as: UTF8.self) })
     }
 
+    /// Where an administrator's MCP servers and rules go, which rank above the user's own.
+    static let claudeManagedFolder = isTestBuild ? userHome.appendingPathComponent("ClaudeCode")
+        : URL(fileURLWithPath: "/Library/Application Support/ClaudeCode")
+
+    /// What `claude mcp get spacesuit` would answer from the home folder, read from Claude Code's
+    /// config file. Nil when the file can't say for sure; then ask the CLI. Never writes the file.
+    static func claudeFileStatus(helper: String) -> MCPClientStatus? {
+        // Any of these can move the config or outrank it: a .mcp.json here or in a folder above
+        // (once approved), the old config file name, an administrator's config.
+        let folders = sequence(first: userHome) { $0.path == "/" ? nil : $0.deletingLastPathComponent() }
+        let others = folders.map { $0.appendingPathComponent(".mcp.json") }
+            + [userHome.appendingPathComponent(".claude/.config.json"), claudeManagedFolder]
+        guard ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] == nil,
+              !others.contains(where: { FileManager.default.fileExists(atPath: $0.path) }),
+              let data = try? Data(contentsOf: userHome.appendingPathComponent(".claude.json")),
+              let config = try? JSONDecoder().decode(ClaudeConfig.self, from: data) else { return nil }
+        // An entry for the home folder itself (local scope) wins over the one for all projects (user scope).
+        guard let entry = config.projects?[userHome.resolvingSymlinksInPath().path]?.mcpServers?.spacesuit
+                ?? config.mcpServers?.spacesuit else { return .notAdded }
+        guard entry.type ?? "stdio" == "stdio", let command = entry.command, !command.isEmpty else { return nil }
+        return command == helper ? .added : .addedOtherPath(command)
+    }
+
     enum Action { case check, add, remove }
 
     /// Finds `client`'s CLI, runs `action` with it, then reads the status back. Blocking.
@@ -201,12 +236,13 @@ enum MCPClients {
             let result = run(cli, arguments)
             guard result.exitCode == 0 else { return .failed(MCPClient.trimmed(result.output)) }
         }
+        if client == .claudeCode, let status = claudeFileStatus(helper: helper) { return status }
         let got = run(cli, client.getArguments)
         return client.status(exitCode: got.exitCode, output: got.output, helper: helper)
     }
 }
 
-/// The statuses the settings rows show. Every CLI call runs off the main thread.
+/// The statuses the settings rows show. Every CLI call and config read runs off the main thread.
 @MainActor
 @Observable
 final class MCPConnections {

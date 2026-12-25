@@ -151,6 +151,72 @@ func test_mcp_clients_add_remove_and_status_run_the_cli() {
     check(Date().timeIntervalSince(start) < 5, "stopped promptly")
 }
 
+func test_mcp_claude_status_is_read_from_its_config_file() {
+    let bin = fakeCLIs(), manager = FileManager.default
+    let file = userHome.appendingPathComponent(".claude.json"), claudeFolder = userHome.appendingPathComponent(".claude")
+    unsetenv("CLAUDE_CONFIG_DIR")
+    defer {
+        for url in [bin.deletingLastPathComponent(), file, claudeFolder] { try? manager.removeItem(at: url) }
+    }
+    let log = bin.appendingPathComponent("claude.log")
+    /// The status, and whether the fake CLI (which has no entry, so says "not added") was asked.
+    func status(_ json: String?, _ action: MCPClients.Action = .check) -> (MCPClientStatus, askedCLI: Bool) {
+        try? manager.removeItem(at: log)
+        try? manager.removeItem(at: file)
+        if let json { try! json.write(to: file, atomically: true, encoding: .utf8) }
+        let status = MCPClients.perform(action, .claudeCode, helper: oddHelper) { MCPClients.find($0, in: [bin], loginShell: nil) }
+        return (status, manager.fileExists(atPath: log.path))
+    }
+    func config(user: Any? = nil, local: Any? = nil) -> String {
+        var object: [String: Any] = ["numStartups": 3, "mcpServers": ["other": ["command": 5, "env": ["TOKEN": "s3cret"]]]]
+        if let user { object["mcpServers"] = [MCPClient.serverName: user, "other": ["type": "http", "url": "https://x.test"]] }
+        if let local {
+            object["projects"] = [userHome.resolvingSymlinksInPath().path: ["mcpServers": [MCPClient.serverName: local]],
+                                  "/elsewhere": ["mcpServers": [MCPClient.serverName: ["command": "/not/here"]]]]
+        }
+        return String(decoding: try! JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+    }
+    let ours: [String: Any] = ["type": "stdio", "command": oddHelper, "args": [String](), "env": [String: String]()]
+    let another = ["command": "/other/spacesuit-mcp"]
+
+    for (name, json, expected) in [
+        ("user scope", config(user: ours), MCPClientStatus.added),
+        ("another copy, no type", config(user: another), .addedOtherPath("/other/spacesuit-mcp")),
+        ("local scope wins", config(user: ours, local: another), .addedOtherPath("/other/spacesuit-mcp")),
+        ("local scope only", config(local: ours), .added),
+        ("other servers only", config(), .notAdded),
+        ("no servers", "{}", .notAdded),
+    ] {
+        let got = status(json)
+        check(got == (expected, false), "\(name): answered from the file, got \(got)")
+    }
+    for (name, json) in [
+        ("missing", nil), ("empty", ""), ("cut short", String(config(user: ours).dropLast(9))), ("not an object", "[]"),
+        ("servers of another shape", #"{"mcpServers": [1]}"#),
+        ("another type", config(user: ["type": "http", "url": "https://x.test", "command": oddHelper])),
+        ("no command", config(user: ["type": "stdio"])), ("a command that isn't text", config(user: ["command": 5])),
+    ] as [(String, String?)] {
+        let got = status(json)
+        check(got == (.notAdded, true), "\(name): the CLI is asked, got \(got)")
+    }
+
+    // Anything that can outrank or move the file sends the question to the CLI.
+    try! manager.createDirectory(at: claudeFolder, withIntermediateDirectories: true)
+    for url in [userHome.appendingPathComponent(".mcp.json"), claudeFolder.appendingPathComponent(".config.json"),
+                MCPClients.claudeManagedFolder] {
+        try! Data("{}".utf8).write(to: url)
+        check(status(config(user: ours)) == (.notAdded, true), "\(url.lastPathComponent): the CLI is asked")
+        try! manager.removeItem(at: url)
+    }
+    setenv("CLAUDE_CONFIG_DIR", "/elsewhere", 1)
+    check(status(config(user: ours)) == (.notAdded, true), "CLAUDE_CONFIG_DIR: the CLI is asked")
+    unsetenv("CLAUDE_CONFIG_DIR")
+
+    check(status(config(user: ours), .add) == (.added, true), "Add runs the CLI, then reads the file")
+    check(MCPClients.perform(.check, .claudeCode, helper: oddHelper, find: { _ in nil }) == .notFound,
+          "no CLI: not found, whatever the file says")
+}
+
 @MainActor
 func test_mcp_connections_check_off_the_main_thread() {
     let bin = fakeCLIs()
