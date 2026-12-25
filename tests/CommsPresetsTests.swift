@@ -163,6 +163,52 @@ final class CommsPresetsAndIdleFixture {
     checkEqual(t.hardware.btfoWrites.last, 1)
 }
 
+@MainActor func test_comms_mouse_ends_an_idle_pause_at_once_but_not_battery_savers() {
+    let t = CommsPresetsAndIdleFixture()
+    defer { t.tearDown() }
+    let controller = t.makeController()
+    var watchers: [Int: @MainActor () -> Void] = [:]
+    var started = 0
+    controller.watchMouse = { body in
+        started += 1
+        let id = started
+        watchers[id] = body
+        return { watchers[id] = nil }
+    }
+    controller.isEnabled = true
+    waitUntil("engaged 48 kHz") { controller.state == .activeHighStereo }
+    checkEqual(started, 0, "no watching while High Stereo is on")
+
+    func pause() {
+        waitUntil("engaged 48 kHz") { controller.state == .activeHighStereo }
+        controller.evaluateIdleState(userIdleSeconds: 10 * 60)
+        checkEqual(controller.state, .pausedForIdleOrLock(reason: "Idle"))
+        controller.evaluateIdleState(userIdleSeconds: 11 * 60)
+        checkEqual(watchers.count, 1)
+    }
+
+    pause()
+    for body in watchers.values { body() }
+    checkEqual(watchers.count, 0)
+    pause()
+    controller.evaluateIdleState(userIdleSeconds: 5) // the idle timer got there first
+    checkEqual(watchers.count, 0)
+    pause()
+    controller.isEnabled = false
+    checkEqual(watchers.count, 0)
+    controller.isEnabled = true
+    pause()
+    controller.applyPreset(.batterySaver)
+    checkEqual(watchers.count, 0)
+    waitUntil("engaged 48 kHz") { controller.state == .activeHighStereo }
+    checkEqual(started, 4)
+
+    // Battery Saver comes back for the mic, so the mouse is not watched at all.
+    controller.evaluateIdleState(now: Date().addingTimeInterval(16 * 60), userIdleSeconds: 5, externalMicActive: false)
+    checkEqual(controller.state, .pausedForIdleOrLock(reason: "Mic Idle"))
+    checkEqual(started, 4)
+}
+
 @MainActor func test_comms_battery_saver_resets_mic_idle_window_on_headset_reconnect() {
     let t = CommsPresetsAndIdleFixture()
     defer { t.tearDown() }

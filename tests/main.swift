@@ -168,6 +168,7 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_comms_setup_guide_opens_on_first_enable_only", test_comms_setup_guide_opens_on_first_enable_only),
     ("test_comms_balanced_defers_while_playing_up_to30_minute_hard_cap", test_comms_balanced_defers_while_playing_up_to30_minute_hard_cap),
     ("test_comms_battery_saver_waits_for_audio_pause_then_releases_and_wakes_on_mic_activity", test_comms_battery_saver_waits_for_audio_pause_then_releases_and_wakes_on_mic_activity),
+    ("test_comms_mouse_ends_an_idle_pause_at_once_but_not_battery_savers", test_comms_mouse_ends_an_idle_pause_at_once_but_not_battery_savers),
     ("test_comms_battery_saver_resets_mic_idle_window_on_headset_reconnect", test_comms_battery_saver_resets_mic_idle_window_on_headset_reconnect),
     ("test_comms_battery_saver_resets_mic_idle_window_on_system_wake", test_comms_battery_saver_resets_mic_idle_window_on_system_wake),
     ("test_comms_log_redacts_user_text_only_when_persisted", test_comms_log_redacts_user_text_only_when_persisted),
