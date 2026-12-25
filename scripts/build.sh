@@ -19,6 +19,23 @@ SWIFTC=(swiftc -O -swift-version 5 -Xlinker -F/System/Library/PrivateFrameworks 
 # the app itself stays one swiftc call with no dependencies. The first build fetches the SDK.
 MCP_BUILD=(swift build --package-path mcp -c release --product spacesuit-mcp --triple "$(uname -m)-apple-macos26.0")
 mkdir -p build
+# Sets HELPER_BUILT to a helper built from this checkout's mcp/. A first build costs 2 CPU minutes and
+# 2.5 GB of RAM, so finished helpers are shared by all checkouts, named by a hash of all that goes into one.
+build_helper() {
+    local cache="$HOME/Library/Caches/spacesuit-build" key
+    key=$({ find -L mcp/Package.swift mcp/Package.resolved mcp/Sources -type f -print0 | sort -z | xargs -0 shasum -a 256
+            swiftc --version 2>&1; xcodebuild -version; echo "${MCP_BUILD[*]}"; } | shasum -a 256 | cut -d' ' -f1)
+    HELPER_BUILT="$cache/spacesuit-mcp-$key"
+    if [ -x "$HELPER_BUILT" ]; then touch "$HELPER_BUILT"; return; fi
+    "${MCP_BUILD[@]}" "$@"
+    local built; built="$("${MCP_BUILD[@]}" --show-bin-path)/spacesuit-mcp"
+    # Moved into place whole, so another checkout never sees half a file. No cache (a sandbox): use the build.
+    if mkdir -p "$cache" && cp "$built" "$HELPER_BUILT.$$" && mv "$HELPER_BUILT.$$" "$HELPER_BUILT"; then
+        find "$cache" -name 'spacesuit-mcp-*' -mtime +30 -delete
+    else
+        HELPER_BUILT="$built"
+    fi
+}
 # What Resources/AppIcon.icns is drawn from.
 icon_source_hash() { cat Sources/App/Helmet.swift Sources/App/Theme.swift scripts/make-icon.swift | shasum -a 256 | cut -d' ' -f1; }
 
@@ -61,11 +78,11 @@ if [ "${1:-}" = "--test" ]; then
     done <<< "$entries"
     echo "search entries all point at settings on their page ($(wc -l <<< "$entries" | tr -d ' '))"
     # The helper over stdio, as an AI app starts it, pointed at a socket nobody listens on.
-    "${MCP_BUILD[@]}" -q
+    build_helper -q
     swiftc -parse-as-library scripts/mcp-check.swift Sources/Tools/MCP/MCPWire.swift -o build/mcp-check
     # A short path: macOS caps socket paths at 104 bytes, and a deep checkout would exceed it.
     sock_dir=$(mktemp -d /tmp/spacesuit-mcp.XXXXXX)
-    SPACESUIT_MCP_SOCKET="$sock_dir/no-app.sock" build/mcp-check "$("${MCP_BUILD[@]}" --show-bin-path)/spacesuit-mcp"
+    SPACESUIT_MCP_SOCKET="$sock_dir/no-app.sock" build/mcp-check "$HELPER_BUILT"
     rmdir "$sock_dir"
     exit 0
 fi
@@ -101,8 +118,8 @@ echo "$PWD/$INTENTS/Spacesuit.swiftconstvalues" > "$INTENTS/constvalues.txt"
     --swift-const-vals-list "$INTENTS/constvalues.txt" --force > "$INTENTS/processor.log" 2>&1 ||
     { cat "$INTENTS/processor.log"; echo "FAIL appintentsmetadataprocessor"; exit 1; }
 if [ "${1:-}" != "--snapshot" ]; then
-    "${MCP_BUILD[@]}"
-    cp "$("${MCP_BUILD[@]}" --show-bin-path)/spacesuit-mcp" "$APP/Contents/MacOS/"
+    build_helper
+    cp "$HELPER_BUILT" "$APP/Contents/MacOS/spacesuit-mcp"
     strip -x "$APP/Contents/MacOS/spacesuit-mcp" # local symbols only; halves its size
 fi
 for intent in EngageHighStereoIntent ReleaseHighStereoIntent CommsStatusIntent; do
