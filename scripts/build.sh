@@ -23,6 +23,8 @@ mkdir -p build
 icon_source_hash() { cat Sources/App/Helmet.swift Sources/App/Theme.swift scripts/make-icon.swift | shasum -a 256 | cut -d' ' -f1; }
 
 if [ "${1:-}" = "--test" ]; then
+    # Unoptimized: the tests spend their time waiting, not computing, and this compiles about 7x faster.
+    SWIFTC+=(-Onone -wmo)
     # The UI-free tool logic plus the tests (tests/main.swift is their entry point).
     # -D TESTS: real home paths point into a temp folder, and calls that change the real
     # system (wallpaper agent, Ctrl+arrow shortcuts, usage signal) crash the test run.
