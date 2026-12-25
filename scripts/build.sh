@@ -106,7 +106,7 @@ if [ "${1:-}" = "--snapshot" ]; then
     # Own identity: no shared settings or Accessibility grant with the real app.
     APP=build/Snapshot.app
     BUNDLE_ID=com.remixtedi.spacesuit.snapshot
-    SWIFTC+=(-D SNAPSHOT)
+    SWIFTC+=(-D SNAPSHOT -Onone) # unoptimized: only draws PNGs, and compiles in under half the time
 fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
