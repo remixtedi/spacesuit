@@ -180,12 +180,14 @@ let tests: [(String, @MainActor () -> Void)] = [
 
 // `scripts/build.sh --test <text>` runs only the tests whose name contains <text>.
 let filter = CommandLine.arguments.dropFirst().first
-// build.sh splits the run over processes with SPACESUIT_TEST_SHARD=<index>/<count>. The Comms tests are
-// dealt out; the rest share settings and the Wallhaven session, so they stay together, in order, in shard 0.
+// build.sh splits the run over processes with SPACESUIT_TEST_SHARD=<index>/<count>. The tests that
+// wait the longest and pass on their own are dealt out over shards 1 and up; the rest share settings and the
+// Wallhaven session, so they stay together, in order, in shard 0.
 let shard = ProcessInfo.processInfo.environment["SPACESUIT_TEST_SHARD"]?.split(separator: "/").compactMap { Int($0) }
 func inShard(_ index: Int, _ name: String) -> Bool {
     guard let shard else { return true }
-    return (name.hasPrefix("test_comms_") ? index % shard[1] : 0) == shard[0]
+    let dealtOut = ["test_comms_", "test_mcp_clients_", "test_mcp_socket_"].contains(where: name.hasPrefix)
+    return (dealtOut ? 1 + index % (shard[1] - 1) : 0) == shard[0]
 }
 for (index, (name, run)) in tests.enumerated() where inShard(index, name) && filter.map(name.contains) ?? true {
     let before = failures
