@@ -14,7 +14,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # SkyLight (private) only at link time: on the compiler path it hides public modules such as QuickLook's.
-SWIFTC=(swiftc -O -swift-version 5 -Xlinker -F/System/Library/PrivateFrameworks -framework SkyLight -target "$(uname -m)-apple-macos26.0")
+# -num-threads: whole-module builds otherwise generate all their code on one core.
+SWIFTC=(swiftc -O -num-threads 8 -swift-version 5 -Xlinker -F/System/Library/PrivateFrameworks -framework SkyLight -target "$(uname -m)-apple-macos26.0")
 # The MCP helper (mcp/), which AI apps start. A SwiftPM package because it uses the MCP Swift SDK;
 # the app itself stays one swiftc call with no dependencies. The first build fetches the SDK.
 MCP_BUILD=(swift build --package-path mcp -c release --product spacesuit-mcp --triple "$(uname -m)-apple-macos26.0")
