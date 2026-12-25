@@ -59,6 +59,20 @@ final class InputKeeper: @unchecked Sendable {
             return false
         }
 
+        // Otherwise the hold keeps an idle Mac awake. Process-wide, but this is the only audio Spacesuit runs.
+        var sleepAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertySleepingIsAllowed,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var sleepAllowed: UInt32 = 1
+        let sleepStatus = AudioObjectSetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &sleepAddress, 0, nil, UInt32(MemoryLayout<UInt32>.size), &sleepAllowed
+        )
+        if sleepStatus != noErr {
+            EventLog.shared.log("InputKeeper: allowing idle sleep during the hold failed (\(sleepStatus))")
+        }
+
         let startStatus = AudioDeviceStart(inputDeviceID, validProcID)
         guard startStatus == noErr else {
             EventLog.shared.log("InputKeeper: AudioDeviceStart failed on device \(inputDeviceID) (\(startStatus))")
