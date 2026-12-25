@@ -184,11 +184,14 @@ enum Wallhaven {
         typealias Answer = AsyncThrowingStream<(Data, URLResponse), Error>
         private let limit: Int
         private let answer: Answer.Continuation
-        private var data = Data()
+        private var data: Data
 
         init(limit: Int, answer: Answer.Continuation) {
             self.limit = limit
             self.answer = answer
+            // Memory is only used once written to. One size for every picture lets macOS reuse the last
+            // one's buffer; buffers sized to each picture piled up to hundreds of MB.
+            data = Data(capacity: limit)
         }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
@@ -197,7 +200,6 @@ enum Wallhaven {
                 guard let final = response.url, trusted(final) else { throw unexpected }
                 try checkStatus(response)
                 guard response.expectedContentLength <= Int64(limit) else { throw tooLarge } // -1 when unknown
-                data.reserveCapacity(max(0, Int(response.expectedContentLength))) // growing in steps took 3 times the memory
                 completionHandler(.allow)
             } catch {
                 answer.finish(throwing: error)
@@ -212,7 +214,7 @@ enum Wallhaven {
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
             if error == nil, let response = task.response { answer.yield((data, response)) }
-            answer.finish(throwing: error)
+            answer.finish(throwing: error ?? URLError(.unknown)) // a refused redirect can end with neither
         }
     }
 
@@ -221,14 +223,15 @@ enum Wallhaven {
     private static func get(_ url: URL, limit: Int) async throws -> (Data, URLResponse) {
         guard enabled else { throw off }
         guard trusted(url) else { throw unexpected }
-        try Task.checkCancellation()
         // A stream, not a continuation: it also keeps an answer that comes before anyone waits for it,
         // as when the request is cancelled while it starts.
         let answers = Receiver.Answer { answer in
             let task = session.dataTask(with: url)
             task.delegate = Receiver(limit: limit, answer: answer) // redirects still go to RedirectGuard
             answer.onTermination = { _ in task.cancel() }
-            task.resume()
+            if !Task.isCancelled { task.resume() }
+            // Turned off since the check above: cancelAll() only sees tasks already resumed, so it may have missed this one.
+            if !enabled { answer.finish(throwing: off) }
         }
         for try await answer in answers { return answer }
         // Only a cancelled caller gets here. The text is URLSession's own.

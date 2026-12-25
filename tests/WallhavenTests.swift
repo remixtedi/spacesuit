@@ -221,4 +221,19 @@ func test_wallhaven_requests_fail_or_stop_once() {
         check(StubImageServer.stops == stops + 1, "\(way) stops the transfer itself")
     }
     for _ in 0..<200 { check(failure { $0.cancel() } != nil, "a cancel while the request starts isn't lost") }
+
+    // The switch is turned off at the worst moment: after the check, before the request starts.
+    let resume = class_getInstanceMethod(object_getClass(URLSession.shared.dataTask(with: Wallhaven.api)),
+                                         #selector(URLSessionTask.resume))!
+    let original = method_getImplementation(resume)
+    let late: @convention(block) (URLSessionTask) -> Void = { task in
+        UserDefaults.standard.set(false, forKey: Wallhaven.enabledKey)
+        Wallhaven.cancelAll()
+        usleep(50_000) // cancelAll() has looked for tasks by now
+        unsafeBitCast(original, to: (@convention(c) (URLSessionTask, Selector) -> Void).self)(task, #selector(URLSessionTask.resume))
+    }
+    method_setImplementation(resume, imp_implementationWithBlock(late))
+    defer { method_setImplementation(resume, original) }
+    // The stub never answers, so a request that slips past the switch leaves its caller waiting.
+    check(failure()?.localizedDescription == Wallhaven.off.errorDescription, "turning Wallhaven off while a request starts stops it")
 }
