@@ -40,8 +40,11 @@ func call(_ request: Request) async -> CallTool.Result {
     }
 }
 
+/// Spacesuit's own version: the helper sits in Spacesuit.app/Contents/MacOS, so Bundle.main is the app.
+let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+
 let server = Server(
-    info: Implementation(name: "spacesuit", version: "0.1.0", title: "Spacesuit"),
+    info: Implementation(name: "spacesuit", version: version, title: "Spacesuit"),
     instructions: "Controls the Spacesuit menu bar app on this Mac: desktops (Jetpack), AirPods audio (Comms) "
         + "and wallpaper (Visor). Spacesuit must be running with \"Allow AI agents (MCP)\" on.")
 

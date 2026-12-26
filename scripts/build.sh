@@ -122,7 +122,14 @@ fi
 
 APP=build/Spacesuit.app
 BUNDLE_ID=com.remixtedi.spacesuit
+VERSION=$(cat VERSION)
+# Commits so far, so it goes up with every merge. 1 for a source download without git history.
+BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 if [ "${1:-}" = "--release" ]; then
+    [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "FAIL VERSION must look like 1.2.3, not \"$VERSION\""; exit 1; }
+    # Asks GitHub, since local tags may be stale. Offline, git's error stops the build here.
+    PUBLISHED=$(git ls-remote --tags origin "v$VERSION")
+    [ -z "$PUBLISHED" ] || { echo "FAIL $VERSION is already published: raise it in VERSION"; exit 1; }
     [ -z "$(git status --porcelain)" ] || { echo "FAIL commit or stash your changes first: a release must match its tag"; exit 1; }
     # The certificate install.sh accepts, by its hash. codesign fails if the keychain doesn't have it.
     SIGN_IDENTITY=$(sed -n 's/^CERT=//p' install.sh)
@@ -179,8 +186,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>Spacesuit</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSUIElement</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Comms keeps the AirPods mic ready so dictation starts at once. Nothing is recorded.</string>
@@ -238,7 +245,6 @@ if [ "${1:-}" = "--install" ]; then
 fi
 
 if [ "${1:-}" = "--release" ]; then
-    VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
     rm -f build/Spacesuit.zip
     ditto -c -k --keepParent "$APP" build/Spacesuit.zip
     echo "Zipped build/Spacesuit.zip. Try it, then publish it:"
