@@ -61,5 +61,7 @@ struct AboutPane: View {
         }
         .frame(maxWidth: .infinity, minHeight: 520)
         .sheet(isPresented: Bindable(state).showingReleaseNotes) { ReleaseNotesView() }
+        // The menu can switch pages under an open sheet, which would leave this on and open it again later.
+        .onDisappear { state.showingReleaseNotes = false }
     }
 }
