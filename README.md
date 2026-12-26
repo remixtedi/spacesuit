@@ -36,6 +36,26 @@ in the background so dictation starts without the usual delay. Pick a preset (Ba
 Battery Saver) or set each option yourself. A setup guide opens the first time you turn Comms on, and
 **Setup guide** on the Comms page shows it again.
 
+## Install
+
+Paste this into Terminal. It needs macOS 26 or newer (Jetpack's switching needs 26.6+) and a Mac with Apple
+silicon, but no Xcode or developer tools:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/remixtedi/spacesuit/main/install.sh | bash
+```
+
+[install.sh](install.sh) downloads the latest release, checks its signature, copies Spacesuit to /Applications
+and opens it. Run it again to update. To install somewhere else, end the line with
+`| INSTALL_DIR=~/Applications bash`.
+
+Spacesuit isn't notarized by Apple, so macOS blocks the zip from the Releases page if you download it with a
+browser. Use the command above instead, or [build it yourself](#build).
+
+Jetpack needs Accessibility permission: turn on Spacesuit in System Settings › Privacy & Security ›
+Accessibility, then use **Restart Spacesuit** on the Jetpack page. Comms needs Microphone permission;
+macOS asks the first time Comms opens the mic.
+
 ## Use with AI agents (MCP)
 
 AI apps that speak the [Model Context Protocol](https://modelcontextprotocol.io), such as Claude Code, can
@@ -101,12 +121,9 @@ is off there is no socket, and every tool answers with an error that says so. Th
 [MCP Swift SDK](https://github.com/modelcontextprotocol/swift-sdk) (licences in [NOTICE](NOTICE)); the app
 itself has no dependencies.
 
-## Requirements
-
-- macOS 26 or newer (Jetpack's switching needs 26.6+)
-- Xcode Command Line Tools (`xcode-select --install`)
-
 ## Build
+
+You need macOS 26 or newer and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```sh
 scripts/build.sh             # build/Spacesuit.app
@@ -118,10 +135,6 @@ The first build downloads the MCP Swift SDK for the helper in `mcp/`; later buil
 `--install` quits a running Spacesuit first, replaces `/Applications/Spacesuit.app` and opens the new one.
 Set `INSTALL_DIR` to install somewhere else, for example `INSTALL_DIR=~/Applications`. To try a build
 without installing it, run `open build/Spacesuit.app`.
-
-Jetpack needs Accessibility permission: turn on Spacesuit in System Settings › Privacy & Security ›
-Accessibility, then use **Restart Spacesuit** on the Jetpack page. Comms needs Microphone permission;
-macOS asks the first time Comms opens the mic.
 
 `build.sh` signs with your Apple Development (or Developer ID) certificate when the keychain has one, so
 the permission survives rebuilds. Without one it signs ad-hoc, and macOS ties the permission to that exact
@@ -160,18 +173,17 @@ build: after each rebuild the switch in Accessibility still looks on but no long
   and previews in a temporary folder; both are deleted when you close them, turn the feature off, or quit.
   A picture reaches your wallpapers folder only when you press Download.
 
-## Shipping a build to other people
+## Releasing
 
-A build signed with an Apple Development certificate only runs on your own Mac; Gatekeeper blocks it
-anywhere else. To hand it out, sign with a Developer ID Application certificate (`build.sh` then adds the
-secure timestamp notarization needs) and notarize it:
+1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `scripts/build.sh` and merge that to `main`.
+2. On an up-to-date `main`, run `scripts/build.sh --release`. It signs with the self-signed "Spacesuit Release"
+   certificate, makes `build/Spacesuit.zip` and prints the commands for the next two steps.
+3. Install that zip with the printed `install.sh` command and check that the app works.
+4. Publish it with the printed `gh release create` command. `install.sh` picks it up at once.
 
-```sh
-SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/build.sh
-ditto -c -k --keepParent build/Spacesuit.app build/Spacesuit.zip
-xcrun notarytool submit build/Spacesuit.zip --keychain-profile <profile> --wait
-xcrun stapler staple build/Spacesuit.app
-```
+Keep a backup of the "Spacesuit Release" certificate and its private key (export it from Keychain Access as a
+.p12). `install.sh` accepts only that certificate, and macOS ties the Accessibility and microphone permissions to
+it, so with a new one everybody has to allow them again.
 
 ## Layout
 
