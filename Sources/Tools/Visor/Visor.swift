@@ -52,6 +52,9 @@ final class Visor {
     }
     /// Pictures in the folder waiting for approval (empty while approval is off).
     private(set) var pending: [URL] = []
+    /// The newest request to list `pending`, and the one it shows: they can finish in another order.
+    @ObservationIgnored private var newestList = 0
+    @ObservationIgnored private var shownList = 0
     /// Used only on `work`.
     @ObservationIgnored private let approvals: Approvals
     /// wallhaven.cc search and downloads. Turning it off also deletes the cached previews.
@@ -119,11 +122,14 @@ final class Visor {
         let folder = folder, shuffle = shuffle, current = current
         let approvedOnly = approvedOnly, approvals = approvals
         Self.work.async {
-            var images = WallpaperStore.images(in: folder)
-            let found = !images.isEmpty
-            if approvedOnly { images = images.filter(approvals.isApproved) }
-            let pick = shuffle ? WallpaperStore.pick(from: images, excluding: current)
-                               : WallpaperStore.next(in: images, after: current)
+            // Checked in the order they'd be shown, so only the pictures up to the pick are read.
+            var found = false
+            let files = WallpaperStore.pictureFiles(in: folder)
+            let pick = WallpaperStore.order(files, after: current, shuffle: shuffle).first {
+                guard WallpaperStore.looksLikeImage($0) else { return false }
+                found = true
+                return !approvedOnly || approvals.isApproved($0, reread: true)
+            }
             let failure: String?
             if let pick {
                 do { try WallpaperStore.set(pick); failure = nil }
@@ -229,15 +235,26 @@ final class Visor {
     private func onWork(_ failureMessage: String, then done: ((String?) -> Void)? = nil,
                         _ change: @escaping (URL, Approvals) throws -> Void) {
         let folder = folder, approvedOnly = approvedOnly, approvals = approvals
+        newestList += 1
+        let list = newestList
         Self.work.async {
             var failure: String?
             do { try change(folder, approvals) } catch { failure = "\(failureMessage): \(error.localizedDescription)" }
-            let pending = approvedOnly ? WallpaperStore.images(in: folder).filter { !approvals.isApproved($0) } : []
-            DispatchQueue.main.async { [weak self] in
-                self?.pending = pending
-                if let failure { self?.error = failure }
-                done?(failure)
+            var files = approvedOnly ? WallpaperStore.pictureFiles(in: folder)[...] : []
+            var pending: [URL] = []
+            // One picture per turn on the queue: a change of picture asked for meanwhile doesn't wait for the whole folder.
+            func checkNext() {
+                if let file = files.popFirst() {
+                    if WallpaperStore.looksLikeImage(file), !approvals.isApproved(file) { pending.append(file) }
+                    return Self.work.async(execute: checkNext)
+                }
+                DispatchQueue.main.async { [weak self] in
+                    if let self, list > shownList { (self.pending, shownList) = (pending, list) }
+                    if let failure { self?.error = failure }
+                    done?(failure)
+                }
             }
+            checkNext()
         }
     }
 

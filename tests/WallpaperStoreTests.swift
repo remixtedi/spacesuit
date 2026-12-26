@@ -63,9 +63,19 @@ func test_applying_converts_linked_store() {
 
 func test_pick_avoids_current() {
     let a = URL(fileURLWithPath: "/a.jpg"), b = URL(fileURLWithPath: "/b.jpg")
-    for _ in 0..<50 { check(WallpaperStore.pick(from: [a, b], excluding: a) == b, "never repeats current") }
-    check(WallpaperStore.pick(from: [a], excluding: a) == a, "single image is still picked")
-    check(WallpaperStore.pick(from: [], excluding: nil) == nil, "empty folder gives nil")
+    let c = URL(fileURLWithPath: "/c.jpg"), gone = URL(fileURLWithPath: "/gone.jpg")
+    for current in [a, b, c] {
+        for _ in 0..<50 {
+            let order = WallpaperStore.order([a, b, c], after: current, shuffle: true)
+            check(order.last == current && Set(order) == [a, b, c], "shuffle tries current last, got \(order)")
+        }
+    }
+    check(Set((0..<200).map { _ in WallpaperStore.order([a, b, c], after: a, shuffle: true)[0] }) == [b, c], "shuffle is random")
+    check(Set(WallpaperStore.order([a, b], after: gone, shuffle: true)) == [a, b], "shuffle with current gone tries only what's there")
+    for shuffle in [false, true] {
+        check(WallpaperStore.order([a], after: a, shuffle: shuffle) == [a], "single image is still picked")
+        check(WallpaperStore.order([], after: a, shuffle: shuffle).isEmpty, "empty folder gives nothing")
+    }
 }
 
 func test_images_filters_extensions() {
@@ -115,11 +125,10 @@ func test_looks_like_image_reads_file_header() {
 
 func test_next_in_order_wraps() {
     let a = URL(fileURLWithPath: "/a.jpg"), b = URL(fileURLWithPath: "/b.jpg"), c = URL(fileURLWithPath: "/c.jpg")
-    check(WallpaperStore.next(in: [a, b, c], after: a) == b, "a -> b")
-    check(WallpaperStore.next(in: [a, b, c], after: c) == a, "c wraps to a")
-    check(WallpaperStore.next(in: [a, b, c], after: nil) == a, "no current -> first")
-    check(WallpaperStore.next(in: [a, b], after: URL(fileURLWithPath: "/gone.jpg")) == a, "unknown current -> first")
-    check(WallpaperStore.next(in: [], after: a) == nil, "empty folder gives nil")
+    check(WallpaperStore.order([a, b, c], after: b, shuffle: false) == [c, a, b], "by name, wrapping around")
+    check(WallpaperStore.order([a, b, c], after: c, shuffle: false) == [a, b, c], "the last wraps to the first")
+    check(WallpaperStore.order([a, b, c], after: URL(fileURLWithPath: "/gone.jpg"), shuffle: false) == [a, b, c], "starts over when current is gone")
+    check(WallpaperStore.order([a, b], after: nil, shuffle: false) == [a, b], "starts at the first")
 }
 
 func test_current_image_reads_back() {
