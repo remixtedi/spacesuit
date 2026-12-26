@@ -4,6 +4,8 @@
 #   scripts/build.sh              build the app
 #   scripts/build.sh --install    build the app, copy it to /Applications (or $INSTALL_DIR)
 #                                 and open it, quitting a running copy first
+#   scripts/build.sh --release    build the app from a clean checkout, sign it with the release
+#                                 certificate and zip it to build/Spacesuit.zip for install.sh
 #   scripts/build.sh --test [name]  build and run the unit tests (only those whose name
 #                                 contains `name`, if given), then the repo checks below and
 #                                 a stdio check of the MCP helper (mcp/)
@@ -120,6 +122,11 @@ fi
 
 APP=build/Spacesuit.app
 BUNDLE_ID=com.remixtedi.spacesuit
+if [ "${1:-}" = "--release" ]; then
+    [ -z "$(git status --porcelain)" ] || { echo "FAIL commit or stash your changes first: a release must match its tag"; exit 1; }
+    # The certificate install.sh accepts, by its hash. codesign fails if the keychain doesn't have it.
+    SIGN_IDENTITY=$(sed -n 's/^CERT=//p' install.sh)
+fi
 if [ "${1:-}" = "--snapshot" ]; then
     # Own identity: no shared settings or Accessibility grant with the real app.
     APP=build/Snapshot.app
@@ -228,4 +235,13 @@ if [ "${1:-}" = "--install" ]; then
     codesign --verify --strict "$DEST" || { echo "FAIL $DEST did not keep its signature"; exit 1; }
     open "$DEST"
     echo "Installed and opened $DEST"
+fi
+
+if [ "${1:-}" = "--release" ]; then
+    VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
+    rm -f build/Spacesuit.zip
+    ditto -c -k --keepParent "$APP" build/Spacesuit.zip
+    echo "Zipped build/Spacesuit.zip. Try it, then publish it:"
+    echo "  SPACESUIT_ZIP_URL=file://$PWD/build/Spacesuit.zip ./install.sh"
+    echo "  gh release create v$VERSION build/Spacesuit.zip --target $(git rev-parse HEAD) --generate-notes"
 fi
