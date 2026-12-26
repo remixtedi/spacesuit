@@ -302,6 +302,7 @@ enum SearchIndex {
         SearchItem(title: "Event log", location: "Comms › Help", pane: .comms, keywords: "diagnostics debug copy"),
         SearchItem(title: "Open at login", location: "General › App", pane: .general, keywords: "startup launch"),
         SearchItem(title: "Show in menu bar", location: "General › App", pane: .general, keywords: "icon"),
+        SearchItem(title: "Check for updates", location: "General › App", pane: .general, keywords: "update upgrade version new release github network internet"),
         SearchItem(title: "Appearance", location: "General › App", pane: .general, keywords: "dark light mode theme"),
         SearchItem(title: "Accessibility", location: "General › Permissions", pane: .general, keywords: "permission privacy"),
         SearchItem(title: "Wallpaper settings file", location: "General › Permissions", pane: .general),

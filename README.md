@@ -46,7 +46,8 @@ curl -fsSL https://raw.githubusercontent.com/remixtedi/spacesuit/main/install.sh
 ```
 
 [install.sh](install.sh) downloads the latest release, checks its signature, copies Spacesuit to /Applications
-and opens it. Run it again to update. To install somewhere else, end the line with
+and opens it. After that, Spacesuit tells you in its menu and on the About page when a new version is out, and
+updates itself when you click **Update** (0.1.0 can't yet: run the command again). To install somewhere else, end the line with
 `| INSTALL_DIR=~/Applications bash`.
 
 Spacesuit isn't notarized by Apple, so macOS blocks the zip from the Releases page if you download it with a
@@ -160,13 +161,17 @@ build: after each rebuild the switch in Accessibility still looks on but no long
 - **Comms** was inspired by [pods](https://github.com/superultrainc/pods). It
   sets private CoreAudio properties on the AirPods (`btfo` picks A2DP or Stereo HFP), so a macOS update may
   break it. Instant Mic holds the input open with an IOProc that reads no audio: nothing is recorded or
-  saved. Comms uses no network and has no updater. It is off until you turn it on, and quitting Spacesuit
+  saved. Comms uses no network. It is off until you turn it on, and quitting Spacesuit
   puts the AirPods back in normal mode.
 - **Anonymous usage count.** So the developer can see how many people use Spacesuit, the app sends one
   signal a day to [TelemetryDeck](https://telemetrydeck.com) (`nom.telemetrydeck.com`, over HTTPS). The
   signal holds a random ID made only for this and nothing else: no settings, file names, device details
   or anything about you. Like any server, TelemetryDeck sees your IP address; it says it does not store
   it. Turn it off in Settings › General › Privacy: that also deletes the random ID.
+- **Updates.** At launch and then once a day, Spacesuit asks GitHub (`api.github.com`, over HTTPS) for the newest
+  version. It sends nothing about you, but GitHub sees your IP address. When you click **Update**, it runs the
+  same [install.sh](install.sh) from inside the app, which refuses a download that isn't signed with the
+  release certificate. Turn the check off in Settings › General › App. Builds you make yourself never check.
 - **Wallhaven downloads** are the only other part of Spacesuit that uses the network, and they are off until you
   turn them on and accept wallhaven.cc's terms. Requests go only to wallhaven.cc over HTTPS, as a guest
   with no API key or cookies, and nothing cached between visits. Thumbnails stay in memory (about 12 MB at most, plus the pictures on and just off screen)

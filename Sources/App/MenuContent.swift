@@ -31,6 +31,12 @@ struct MenuContent: View {
                 .keyboardShortcut("n")
             MenuItem(title: "Open Wallpapers Folder") { close(); wall.openFolder() }
             MenuSeparator()
+            if let version = state.updates.available {
+                // The About page shows how it goes.
+                MenuItem(title: "Update to \(version)") {
+                    close(); state.pane = .about; state.openSettings(); state.updates.install()
+                }
+            }
             MenuItem(title: "Settings…", shortcut: "⌘,") { close(); state.openSettings() }
                 .keyboardShortcut(",")
             MenuItem(title: "Quit Spacesuit", shortcut: "⌘Q") { NSApp.terminate(nil) }

@@ -48,6 +48,10 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_wallhaven_discard_preview_deletes_its_files", test_wallhaven_discard_preview_deletes_its_files),
     ("test_wallhaven_session_keeps_no_identifiers", test_wallhaven_session_keeps_no_identifiers),
     ("test_wallhaven_refuses_redirects_off_wallhaven", test_wallhaven_refuses_redirects_off_wallhaven),
+    // Updates
+    ("test_update_offers_only_a_newer_release", test_update_offers_only_a_newer_release),
+    ("test_update_shows_why_the_installer_stopped", test_update_shows_why_the_installer_stopped),
+    ("test_update_is_off_in_a_build_without_the_installer", test_update_is_off_in_a_build_without_the_installer),
     // MCP
     ("test_mcp_requests_check_argument_names_and_types", test_mcp_requests_check_argument_names_and_types),
     ("test_mcp_tools_map_to_commands", test_mcp_tools_map_to_commands),

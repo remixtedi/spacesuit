@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         state.visor.start()
         state.mcp.start()
         Usage.start()
+        state.updates.start()
         // `kill`, `killall` and a closing Terminal skip applicationWillTerminate, which would
         // leave Ctrl+arrow off (see Jetpack.stop). Turn them into a normal quit.
         for number in [SIGTERM, SIGINT, SIGHUP] {
@@ -123,6 +124,7 @@ final class AppState {
     @ObservationIgnored private(set) lazy var mcp = MCP { [unowned self] command in
         try await MCP.perform(command, jetpack: jetpack, visor: visor, comms: comms)
     }
+    let updates = Updates()
     var pane: Pane = .jetpack
     /// The setting a search result points at; the pane scrolls to it and tints it briefly.
     var highlight: String?

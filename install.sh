@@ -15,6 +15,8 @@ URL="${SPACESUIT_ZIP_URL:-https://github.com/remixtedi/spacesuit/releases/latest
 
 fail() { echo "Spacesuit was not installed: $*" >&2; exit 1; }
 
+running() { pgrep -U "$UID" -x Spacesuit >/dev/null; }
+
 # A function called on the last line, so a download cut off halfway runs nothing.
 main() {
     [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] || fail "it needs macOS 26 or newer."
@@ -23,23 +25,34 @@ main() {
     mkdir -p "$dir"
     [ -w "$dir" ] || fail "you can't write to $dir. Put INSTALL_DIR=~/Applications before bash to install it there."
 
+    # Next to the installed app, so putting it in place is only a rename.
+    app="$dir/Spacesuit.app" new="$dir/.Spacesuit-new.app" old="$dir/.Spacesuit-old.app"
     tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
+    trap 'rm -rf "$tmp" "$new"' EXIT
     echo "Downloading Spacesuit"
     curl -fsSL "$URL" -o "$tmp/Spacesuit.zip" || fail "the download failed."
     ditto -x -k "$tmp/Spacesuit.zip" "$tmp"
     codesign --verify --strict -R="identifier \"com.remixtedi.spacesuit\" and certificate leaf = H\"$CERT\"" \
         "$tmp/Spacesuit.app" || fail "the download isn't signed with Spacesuit's release certificate."
 
+    rm -rf "$new"
+    ditto "$tmp/Spacesuit.app" "$new" || fail "it couldn't be copied to $dir."
+
     # A plain TERM is a normal quit for Spacesuit: it gives Ctrl+arrow back to macOS first.
-    if pgrep -x Spacesuit >/dev/null; then
-        pkill -x Spacesuit || true
-        for _ in $(seq 50); do pgrep -x Spacesuit >/dev/null || break; sleep 0.1; done
-        ! pgrep -x Spacesuit >/dev/null || fail "Spacesuit is still running. Quit it and try again."
+    if running; then
+        pkill -U "$UID" -x Spacesuit || true
+        for _ in $(seq 50); do running || break; sleep 0.1; done
+        ! running || fail "Spacesuit is still running. Quit it and try again."
     fi
-    rm -rf "$dir/Spacesuit.app"
-    ditto "$tmp/Spacesuit.app" "$dir/Spacesuit.app"
-    open "$dir/Spacesuit.app"
-    echo "Installed and opened $dir/Spacesuit.app. Look for the helmet in the menu bar."
+    rm -rf "$old"
+    # The old copy stays until the new one is in place, and comes back if that fails.
+    if [ -e "$app" ] && ! mv "$app" "$old"; then open "$app"; fail "macOS didn't allow replacing $app."; fi
+    if ! mv "$new" "$app"; then
+        [ ! -e "$old" ] || { mv "$old" "$app"; open "$app"; }
+        fail "it couldn't be put in $dir."
+    fi
+    rm -rf "$old"
+    open "$app"
+    echo "Installed and opened $app. Look for the helmet in the menu bar."
 }
 main

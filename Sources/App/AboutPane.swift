@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AboutPane: View {
+    @Environment(AppState.self) private var state
     private let repo = URL(string: "https://github.com/remixtedi/spacesuit")!
 
     var body: some View {
@@ -20,6 +21,16 @@ struct AboutPane: View {
                 Text("Small tools that fix the parts of macOS that get in your way. Free and open source, MIT license.")
                     .font(.system(size: 13)).foregroundStyle(Theme.sidebarText)
                     .multilineTextAlignment(.center).frame(width: 340)
+            }
+            if let version = state.updates.available {
+                VStack(spacing: 8) {
+                    Button(state.updates.installing ? "Updating…" : "Update to \(version)", action: state.updates.install)
+                        .buttonStyle(.borderedProminent).tint(Theme.accent)
+                        .disabled(state.updates.installing)
+                    Text(state.updates.error ?? "Spacesuit closes and opens again when the update is ready.")
+                        .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center).frame(width: 340)
+                }
             }
             HStack(spacing: 8) {
                 Link("View on GitHub", destination: repo)

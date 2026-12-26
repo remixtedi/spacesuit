@@ -9,6 +9,7 @@ struct GeneralPane: View {
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
     @AppStorage(Usage.enabledKey) private var shareUsage = true
+    @AppStorage(Updates.enabledKey) private var checkForUpdates = true
     @State private var connections = MCPConnections()
 
     var body: some View {
@@ -24,6 +25,12 @@ struct GeneralPane: View {
                 SettingsRow(title: "Show in menu bar",
                             caption: "When hidden, open Spacesuit again from Applications to get here.") {
                     Switch(isOn: $showInMenuBar)
+                }
+                SettingsRow(title: "Check for updates",
+                            caption: state.updates.supported
+                                ? "Once a day, asks GitHub for the newest version. Installs it only when you click Update."
+                                : "You built this copy yourself, so it doesn't update itself.") {
+                    Switch(isOn: $checkForUpdates).disabled(!state.updates.supported)
                 }
                 SettingsRow(title: "Appearance") {
                     Segmented(selection: $state.appearance,
@@ -78,6 +85,7 @@ struct GeneralPane: View {
             }
         }
         #if !SNAPSHOT // snapshots must not use the network
+        .onChange(of: checkForUpdates) { _, on in if on { state.updates.checkIfDue() } else { state.updates.forget() } }
         .onChange(of: shareUsage) { _, on in if on { Usage.sendIfDue() } else { Usage.forget() } }
         #endif
         #if !SNAPSHOT // snapshots must not run the user's claude or codex

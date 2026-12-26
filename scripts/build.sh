@@ -145,6 +145,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 # Apache-2.0 requires shipping the licence and the packages' NOTICE texts with the helper binary.
 cp -R NOTICE LICENSE LICENSES "$APP/Contents/Resources/"
+# Its presence is what lets the app update itself (Sources/Tools/Update), so only a release carries it.
+[ "${1:-}" != "--release" ] || cp install.sh "$APP/Contents/Resources/"
 # Whole-module, so the compiler writes one const-values file for the App Intents metadata below.
 INTENTS=build/intents
 rm -rf "$INTENTS" && mkdir -p "$INTENTS"
