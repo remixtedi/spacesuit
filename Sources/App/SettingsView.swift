@@ -79,6 +79,8 @@ private struct Sidebar: View {
 
             Spacer(minLength: 0)
 
+            if let version = state.updates.available { updateCard(version) }
+
             VStack(spacing: 2) {
                 SidebarRow(selected: state.pane == .general, title: "General") {
                     state.pane = .general
@@ -102,6 +104,27 @@ private struct Sidebar: View {
             // ⌘F focuses search.
             Button("") { searchFocused = true }.keyboardShortcut("f").opacity(0)
         }
+    }
+
+    /// In the sidebar, so it shows on every page.
+    private func updateCard(_ version: String) -> some View {
+        Button(action: state.installUpdate) {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill").font(.system(size: 20)).foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(state.updates.installing ? "Updating…" : "Update to \(version)")
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                    Text("A new version is available").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bannerBackground))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.bannerBorder) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(state.updates.installing)
     }
 
     private var searchField: some View {
@@ -302,8 +325,10 @@ enum SearchIndex {
         SearchItem(title: "Event log", location: "Comms › Help", pane: .comms, keywords: "diagnostics debug copy"),
         SearchItem(title: "Open at login", location: "General › App", pane: .general, keywords: "startup launch"),
         SearchItem(title: "Show in menu bar", location: "General › App", pane: .general, keywords: "icon"),
+        SearchItem(title: "Check for updates", location: "General › App", pane: .general, keywords: "update upgrade version new release github network internet"),
         SearchItem(title: "Appearance", location: "General › App", pane: .general, keywords: "dark light mode theme"),
         SearchItem(title: "Accessibility", location: "General › Permissions", pane: .general, keywords: "permission privacy"),
+        SearchItem(title: "Notifications", location: "General › Permissions", pane: .general, keywords: "permission alert banner update"),
         SearchItem(title: "Wallpaper settings file", location: "General › Permissions", pane: .general),
         SearchItem(title: "Microphone", location: "General › Permissions", pane: .general, keywords: "permission privacy mic"),
         SearchItem(title: "Allow AI agents (MCP)", location: "General › AI agents", pane: .general,

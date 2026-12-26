@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         state.visor.start()
         state.mcp.start()
         Usage.start()
+        state.updates.start()
         // `kill`, `killall` and a closing Terminal skip applicationWillTerminate, which would
         // leave Ctrl+arrow off (see Jetpack.stop). Turn them into a normal quit.
         for number in [SIGTERM, SIGINT, SIGHUP] {
@@ -97,6 +98,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
     }
+
+    // Clicking "Spacesuit 0.2.0 is available" shows the page with the Update button.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let isUpdate = response.notification.request.identifier == Updates.notificationID
+        DispatchQueue.main.async { [self] in
+            if isUpdate { state.pane = .about; state.openSettings() }
+            completionHandler()
+        }
+    }
 }
 
 enum Pane: Hashable { case jetpack, visor, comms, general, about }
@@ -123,6 +134,7 @@ final class AppState {
     @ObservationIgnored private(set) lazy var mcp = MCP { [unowned self] command in
         try await MCP.perform(command, jetpack: jetpack, visor: visor, comms: comms)
     }
+    let updates = Updates()
     var pane: Pane = .jetpack
     /// The setting a search result points at; the pane scrolls to it and tints it briefly.
     var highlight: String?
@@ -148,6 +160,19 @@ final class AppState {
     func openSettings() {
         NSApp.activate()
         openWindow?(id: Self.settingsWindowID)
+    }
+
+    // Both open the About page, which shows how it goes.
+    func checkForUpdates() {
+        pane = .about
+        openSettings()
+        updates.checkNow()
+    }
+
+    func installUpdate() {
+        pane = .about
+        openSettings()
+        updates.install()
     }
 
     func applyAppearance() {

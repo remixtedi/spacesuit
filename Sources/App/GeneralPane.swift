@@ -1,6 +1,7 @@
 import AVFoundation
 import ServiceManagement
 import SwiftUI
+import UserNotifications
 
 struct GeneralPane: View {
     @Environment(AppState.self) private var state
@@ -9,6 +10,8 @@ struct GeneralPane: View {
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
     @AppStorage(Usage.enabledKey) private var shareUsage = true
+    @AppStorage(Updates.enabledKey) private var checkForUpdates = true
+    @State private var notifications: UNAuthorizationStatus?
     @State private var connections = MCPConnections()
 
     var body: some View {
@@ -24,6 +27,12 @@ struct GeneralPane: View {
                 SettingsRow(title: "Show in menu bar",
                             caption: "When hidden, open Spacesuit again from Applications to get here.") {
                     Switch(isOn: $showInMenuBar)
+                }
+                SettingsRow(title: "Check for updates",
+                            caption: state.updates.supported
+                                ? "Once a day, asks GitHub for the newest version and notifies you. Installs it only when you click Update."
+                                : "You built this copy yourself, so it doesn't update itself.") {
+                    Switch(isOn: $checkForUpdates).disabled(!state.updates.supported)
                 }
                 SettingsRow(title: "Appearance") {
                     Segmented(selection: $state.appearance,
@@ -48,6 +57,21 @@ struct GeneralPane: View {
                         StatusLabel(text: "Not asked yet", color: Theme.textTertiary)
                     default:
                         Button("Open Settings", action: Comms.openMicrophoneSettings).controlSize(.small)
+                        StatusLabel(text: "Not allowed", color: Theme.accent)
+                    }
+                }
+                SettingsRow(title: "Notifications", caption: "Used for new versions, and by Comms when your AirPods drop.") {
+                    switch notifications {
+                    case nil: EmptyView()
+                    case .authorized, .provisional: StatusLabel(text: "Allowed", color: Theme.on)
+                    case .notDetermined:
+                        Button("Allow") {
+                            Task { _ = await Updates.notificationsAllowed(ask: true); await readNotifications() }
+                        }
+                        .controlSize(.small)
+                        StatusLabel(text: "Not asked yet", color: Theme.textTertiary)
+                    default:
+                        Button("Open Settings", action: Updates.openNotificationSettings).controlSize(.small)
                         StatusLabel(text: "Not allowed", color: Theme.accent)
                     }
                 }
@@ -78,11 +102,17 @@ struct GeneralPane: View {
             }
         }
         #if !SNAPSHOT // snapshots must not use the network
+        .onChange(of: checkForUpdates) { _, on in if on { state.updates.checkIfDue() } else { state.updates.forget() } }
         .onChange(of: shareUsage) { _, on in if on { Usage.sendIfDue() } else { Usage.forget() } }
         #endif
         #if !SNAPSHOT // snapshots must not run the user's claude or codex
         .onChange(of: state.mcp.enabled) { _, on in if on { connections.refresh() } }
         #endif
+        .task { await readNotifications() }
+        // Back from System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await readNotifications() }
+        }
         .onAppear {
             loginStatus = SMAppService.mainApp.status
             state.comms.refreshMicrophoneAuthorizationStatus()
@@ -90,6 +120,10 @@ struct GeneralPane: View {
             if state.mcp.enabled { connections.refresh() }
             #endif
         }
+    }
+
+    private func readNotifications() async {
+        notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
     private static let mcpCaption = "Lets AI apps such as Claude Code switch desktops, control Comms and Visor, and "

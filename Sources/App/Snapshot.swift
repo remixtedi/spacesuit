@@ -76,6 +76,21 @@ enum Snapshot {
                 }
             }
         }
+        // A newer version is out: the sidebar, the About page and the menu offer it.
+        for appearance in ["light", "dark"] {
+            steps.append { state.appearance = appearance; state.pane = .visor; state.updates.available = "9.9.9" }
+            steps.append { capture(window(), to: dir.appendingPathComponent("\(appearance)-sidebar-update.png")) }
+        }
+        steps.append {
+            let views: [(AnyView, String)] = [(AnyView(AboutPane().frame(width: 640)), "about-update"), (AnyView(MenuContent()), "menu-update")]
+            for (view, name) in views {
+                let host = NSHostingView(rootView: view.environment(state).background(Theme.windowBackground))
+                host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                host.appearance = NSApp.appearance
+                capture(host, to: dir.appendingPathComponent("\(name).png"))
+            }
+            state.updates.available = nil
+        }
         // Search results picked through the same call the button makes (steps are 0.4 s apart):
         // from another tool's page, then quickly another result back on the first page, then faded.
         steps.append { state.appearance = "light"; state.pane = .jetpack }
