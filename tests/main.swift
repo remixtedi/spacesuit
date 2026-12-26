@@ -25,6 +25,8 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_images_filters_extensions", test_images_filters_extensions),
     ("test_looks_like_image_reads_file_header", test_looks_like_image_reads_file_header),
     ("test_approvals_follow_file_contents", test_approvals_follow_file_contents),
+    ("test_saved_hashes_only_shorten_the_waiting_list", test_saved_hashes_only_shorten_the_waiting_list),
+    ("test_visor_corrects_and_deletes_saved_hashes", test_visor_corrects_and_deletes_saved_hashes),
     ("test_copy_into_folder_never_overwrites", test_copy_into_folder_never_overwrites),
     ("test_approved_only_holds_back_new_pictures", test_approved_only_holds_back_new_pictures),
     ("test_next_in_order_wraps", test_next_in_order_wraps),

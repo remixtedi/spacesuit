@@ -168,7 +168,7 @@ final class Visor {
 
     /// `done` gets the failure, if any (as `error` also shows it), on the main thread.
     func approve(_ pictures: [URL], then done: ((String?) -> Void)? = nil) {
-        onWork("Couldn't approve the pictures", then: done) { _, approvals in try approvals.approve(pictures) }
+        onWork("Couldn't approve the pictures", approving: pictures, then: done) { _, _ in }
     }
 
     /// Lists the pictures waiting for approval again (the folder may have changed in Finder).
@@ -231,31 +231,65 @@ final class Visor {
         }
     }
 
-    /// Runs `change` on `work` (approvals live there), then lists the pictures still waiting.
-    private func onWork(_ failureMessage: String, then done: ((String?) -> Void)? = nil,
+    /// Runs `change` on `work` (approvals live there), approves `pictures`, then lists the pictures still waiting.
+    private func onWork(_ failureMessage: String, approving pictures: [URL] = [], then done: ((String?) -> Void)? = nil,
                         _ change: @escaping (URL, Approvals) throws -> Void) {
         let folder = folder, approvedOnly = approvedOnly, approvals = approvals
         newestList += 1
         let list = newestList
         Self.work.async {
             var failure: String?
-            do { try change(folder, approvals) } catch { failure = "\(failureMessage): \(error.localizedDescription)" }
-            var files = approvedOnly ? WallpaperStore.pictureFiles(in: folder)[...] : []
-            var pending: [URL] = []
-            // One picture per turn on the queue: a change of picture asked for meanwhile doesn't wait for the whole folder.
-            func checkNext() {
-                if let file = files.popFirst() {
-                    if WallpaperStore.looksLikeImage(file), !approvals.isApproved(file) { pending.append(file) }
-                    return Self.work.async(execute: checkNext)
-                }
-                DispatchQueue.main.async { [weak self] in
-                    if let self, list > shownList { (self.pending, shownList) = (pending, list) }
-                    if let failure { self?.error = failure }
-                    done?(failure)
+            func attempt(_ step: () throws -> Void) {
+                do { try step() } catch { failure = "\(failureMessage): \(error.localizedDescription)" }
+            }
+            attempt { try change(folder, approvals) }
+            // Those read already at once, as they were asked for before what comes next on the queue.
+            pictures.filter(approvals.wasRead).forEach(approvals.approveUntilQuit)
+            Self.oneByOne(pictures.filter { !approvals.wasRead($0) }, approvals.approveUntilQuit) {
+                if !pictures.isEmpty { attempt { try approvals.approve([]) } }
+                let files = approvedOnly ? WallpaperStore.pictureFiles(in: folder) : []
+                var pending: [URL] = []
+                Self.oneByOne(files) {
+                    let seems = approvals.seemsApproved($0)
+                    if seems != true, WallpaperStore.looksLikeImage($0), !(seems ?? approvals.isApproved($0)) { pending.append($0) }
+                } then: {
+                    DispatchQueue.main.async { [weak self] in
+                        if let self, list > shownList {
+                            (self.pending, shownList) = (pending, list)
+                            Self.work.async { approvedOnly ? approvals.saveHashes(of: files) : approvals.forgetHashes() }
+                            readWaiting(pending)
+                        }
+                        if let failure { self?.error = failure }
+                        done?(failure)
+                    }
                 }
             }
-            checkNext()
         }
+    }
+
+    /// Reads the pictures listed as waiting on the strength of a saved hash: approving them is then quick,
+    /// and if a saved hash was wrong, the list is made again.
+    private func readWaiting(_ pending: [URL]) {
+        let approvals = approvals
+        var wrong = false
+        Self.work.async {
+            Self.oneByOne(pending.filter { !approvals.wasRead($0) }) {
+                if approvals.isApproved($0) { wrong = true }
+            } then: {
+                if wrong { DispatchQueue.main.async { [weak self] in self?.refreshPending() } }
+            }
+        }
+    }
+
+    /// Takes one picture per turn on `work`: a change of picture asked for meanwhile doesn't wait for the whole folder.
+    private static func oneByOne(_ pictures: [URL], _ body: @escaping (URL) -> Void, then done: @escaping () -> Void) {
+        var left = pictures[...]
+        func next() {
+            guard let picture = left.popFirst() else { return done() }
+            body(picture)
+            work.async(execute: next)
+        }
+        next()
     }
 
     func openFolder() {
