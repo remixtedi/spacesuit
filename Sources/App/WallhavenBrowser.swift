@@ -83,6 +83,8 @@ final class WallhavenThumbnails {
     /// Pictures just off screen, about 1 MB each, newest at the end: of tiles that left last, and of neighbors drawn ahead.
     private var left: Drawn = [], ahead: Drawn = []
     private var inView: Set<String> = [], drawing: Set<String> = []
+    /// Every tile whose thumbnail has arrived, also after it outgrew `jpegs`.
+    private var fetched: Set<String> = []
     /// Tiles leave after a new search or a closing window has emptied this: nothing of theirs is kept.
     private var closed = false
     /// All results in order, which tells a tile's neighbors.
@@ -123,18 +125,19 @@ final class WallhavenThumbnails {
         // An exact-size copy: the downloaded Data can hold far more than its length.
         let jpeg = data.withUnsafeBytes { NSData(bytes: $0.baseAddress, length: $0.count) }
         if !closed { jpegs.setObject(jpeg, forKey: key, cost: jpeg.length) }
+        fetched.insert(wallpaper.id)
         return image
     }
 
     /// Draws the neighbors of a tile in view, nearest first, so they come into view with their pictures.
-    /// Fetches only upward, where they have been shown before but may have outgrown `jpegs`.
+    /// Fetches only those fetched before that outgrew `jpegs`: tiles flung past were never seen, and may never be.
     func drawAhead(of wallpaper: Wallhaven.Wallpaper, large: Bool) async {
         guard let index = results.firstIndex(of: wallpaper) else { return }
         for near in (1...max(1, inView.count / 2)).flatMap({ [index - $0, index + $0] }) where results.indices.contains(near) {
             let id = results[near].id
             guard !Task.isCancelled else { return }
             guard !inView.contains(id), !drawing.contains(id), !(left + ahead).contains(where: { $0.id == id }),
-                  near < index || jpegs.object(forKey: id as NSString) != nil else { continue }
+                  fetched.contains(id) else { continue }
             drawing.insert(id)
             let image = await picture(results[near], large: large)
             drawing.remove(id)
