@@ -162,8 +162,14 @@ private struct PendingPictures: View {
                         caption: "These appeared in your wallpapers folder outside Spacesuit and don't rotate until you approve them.") {
                 Button("Approve All") { model.approve(model.pending) }.controlSize(.small)
             }
-            ForEach(model.pending, id: \.self) { picture in
-                PendingRow(picture: picture, model: model)
+            // A folder can hold thousands of new pictures, so only the rows near the visible part are made.
+            // Dividers are overlays so that all rows are equally tall, which the lazy stack needs to know its
+            // full height; the first one lands on the divider SettingsGroup already draws.
+            LazyVStack(spacing: 1) {
+                ForEach(model.pending, id: \.self) { picture in
+                    PendingRow(picture: picture, model: model)
+                        .overlay(alignment: .top) { Theme.rowDivider.frame(height: 1).offset(y: -1) }
+                }
             }
         }
     }

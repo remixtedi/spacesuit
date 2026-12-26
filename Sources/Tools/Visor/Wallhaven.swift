@@ -201,26 +201,64 @@ enum Wallhaven {
         if !enabled { try? FileManager.default.removeItem(at: cache); throw off }
     }
 
+    /// Collects one response in the blocks URLSession delivers: reading it byte by byte costs 20 times the CPU.
+    /// URLSession calls it on one serial queue. Only the first `finish` counts, and it also cancels the transfer.
+    private final class Receiver: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        typealias Answer = AsyncThrowingStream<(Data, URLResponse), Error>
+        private let limit: Int
+        private let answer: Answer.Continuation
+        private var data: Data
+
+        init(limit: Int, answer: Answer.Continuation) {
+            self.limit = limit
+            self.answer = answer
+            // Memory is only used once written to. One size for every picture lets macOS reuse the last
+            // one's buffer; buffers sized to each picture piled up to hundreds of MB.
+            data = Data(capacity: limit)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            do {
+                guard let final = response.url, trusted(final) else { throw unexpected }
+                try checkStatus(response)
+                guard response.expectedContentLength <= Int64(limit) else { throw tooLarge } // -1 when unknown
+                completionHandler(.allow)
+            } catch {
+                answer.finish(throwing: error)
+                completionHandler(.cancel)
+            }
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive block: Data) {
+            guard data.count + block.count <= limit else { return answer.finish(throwing: tooLarge) }
+            data.append(block)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            if error == nil, let response = task.response { answer.yield((data, response)) }
+            answer.finish(throwing: error ?? URLError(.unknown)) // a refused redirect can end with neither
+        }
+    }
+
     /// One GET to wallhaven: only while on, only https on wallhaven (redirects included),
     /// only a 200, and never more than `limit` bytes, counted as they arrive.
     private static func get(_ url: URL, limit: Int) async throws -> (Data, URLResponse) {
         guard enabled else { throw off }
         guard trusted(url) else { throw unexpected }
-        let (bytes, response) = try await session.bytes(from: url)
-        do {
-            guard let final = response.url, trusted(final) else { throw unexpected }
-            try checkStatus(response)
-            guard response.expectedContentLength <= Int64(limit) else { throw tooLarge } // -1 when unknown
-            var data = Data()
-            for try await byte in bytes {
-                data.append(byte)
-                if data.count > limit { throw tooLarge }
-            }
-            return (data, response)
-        } catch {
-            bytes.task.cancel()
-            throw error
+        // A stream, not a continuation: it also keeps an answer that comes before anyone waits for it,
+        // as when the request is cancelled while it starts.
+        let answers = Receiver.Answer { answer in
+            let task = session.dataTask(with: url)
+            task.delegate = Receiver(limit: limit, answer: answer) // redirects still go to RedirectGuard
+            answer.onTermination = { _ in task.cancel() }
+            if !Task.isCancelled { task.resume() }
+            // Turned off since the check above: cancelAll() only sees tasks already resumed, so it may have missed this one.
+            if !enabled { answer.finish(throwing: off) }
         }
+        for try await answer in answers { return answer }
+        // Only a cancelled caller gets here. The text is URLSession's own.
+        throw URLError(.cancelled, userInfo: [NSLocalizedDescriptionKey: "cancelled"])
     }
 
     private static func checkStatus(_ response: URLResponse) throws {

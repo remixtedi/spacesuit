@@ -18,6 +18,7 @@ UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.pr
 
 let tests: [(String, @MainActor () -> Void)] = [
     ("test_wallhaven_size_cap_stops_oversized_downloads", test_wallhaven_size_cap_stops_oversized_downloads), // first: sets the session stub
+    ("test_wallhaven_requests_fail_or_stop_once", test_wallhaven_requests_fail_or_stop_once), // uses that stub
     // Visor
     ("test_applying_sets_one_image_everywhere", test_applying_sets_one_image_everywhere),
     ("test_applying_converts_linked_store", test_applying_converts_linked_store),
@@ -25,6 +26,8 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_images_filters_extensions", test_images_filters_extensions),
     ("test_looks_like_image_reads_file_header", test_looks_like_image_reads_file_header),
     ("test_approvals_follow_file_contents", test_approvals_follow_file_contents),
+    ("test_saved_hashes_only_shorten_the_waiting_list", test_saved_hashes_only_shorten_the_waiting_list),
+    ("test_visor_corrects_and_deletes_saved_hashes", test_visor_corrects_and_deletes_saved_hashes),
     ("test_copy_into_folder_never_overwrites", test_copy_into_folder_never_overwrites),
     ("test_approved_only_holds_back_new_pictures", test_approved_only_holds_back_new_pictures),
     ("test_next_in_order_wraps", test_next_in_order_wraps),
@@ -35,7 +38,9 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_resume_changes_when_overdue", test_resume_changes_when_overdue),
     ("test_rotation_off_clears_countdown", test_rotation_off_clears_countdown),
     ("test_rotation_is_off_until_turned_on", test_rotation_is_off_until_turned_on),
+    ("test_next_does_not_wait_for_a_running_folder_scan", test_next_does_not_wait_for_a_running_folder_scan),
     ("test_rotation_sets_the_picture_in_the_test_store", test_rotation_sets_the_picture_in_the_test_store),
+    ("test_next_uses_only_approved_pictures_with_unchanged_contents", test_next_uses_only_approved_pictures_with_unchanged_contents),
     ("test_wallhaven_search_url_is_guest_sfw", test_wallhaven_search_url_is_guest_sfw),
     ("test_wallhaven_decodes_search_page", test_wallhaven_decodes_search_page),
     ("test_wallhaven_destination_rejects_untrusted", test_wallhaven_destination_rejects_untrusted),
@@ -55,6 +60,7 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_mcp_clients_build_quoted_commands", test_mcp_clients_build_quoted_commands),
     ("test_mcp_clients_parse_status", test_mcp_clients_parse_status),
     ("test_mcp_clients_add_remove_and_status_run_the_cli", test_mcp_clients_add_remove_and_status_run_the_cli),
+    ("test_mcp_claude_config_file_only_proves_added", test_mcp_claude_config_file_only_proves_added),
     ("test_mcp_connections_check_off_the_main_thread", test_mcp_connections_check_off_the_main_thread),
     // Usage
     ("test_usage_signal_carries_only_the_random_id", test_usage_signal_carries_only_the_random_id),
@@ -86,6 +92,8 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_restores_shortcuts_it_turned_off_once", test_restores_shortcuts_it_turned_off_once),
     ("test_leaves_shortcuts_the_user_turned_off", test_leaves_shortcuts_the_user_turned_off),
     ("test_swipe_end_without_motion_stops_tracking", test_swipe_end_without_motion_stops_tracking),
+    ("test_companion_tap_is_on_only_during_a_swipe", test_companion_tap_is_on_only_during_a_swipe),
+    ("test_gestures_pass_while_the_swipe_tap_is_silently_off", test_gestures_pass_while_the_swipe_tap_is_silently_off),
     // Comms
     ("test_comms_four_cc_selectors_match_bt_audio_hal_plugin", test_comms_four_cc_selectors_match_bt_audio_hal_plugin),
     ("test_comms_discovery_carries_model_uid", test_comms_discovery_carries_model_uid),
@@ -168,6 +176,7 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_comms_setup_guide_opens_on_first_enable_only", test_comms_setup_guide_opens_on_first_enable_only),
     ("test_comms_balanced_defers_while_playing_up_to30_minute_hard_cap", test_comms_balanced_defers_while_playing_up_to30_minute_hard_cap),
     ("test_comms_battery_saver_waits_for_audio_pause_then_releases_and_wakes_on_mic_activity", test_comms_battery_saver_waits_for_audio_pause_then_releases_and_wakes_on_mic_activity),
+    ("test_comms_mouse_ends_an_idle_pause_at_once_but_not_battery_savers", test_comms_mouse_ends_an_idle_pause_at_once_but_not_battery_savers),
     ("test_comms_battery_saver_resets_mic_idle_window_on_headset_reconnect", test_comms_battery_saver_resets_mic_idle_window_on_headset_reconnect),
     ("test_comms_battery_saver_resets_mic_idle_window_on_system_wake", test_comms_battery_saver_resets_mic_idle_window_on_system_wake),
     ("test_comms_log_redacts_user_text_only_when_persisted", test_comms_log_redacts_user_text_only_when_persisted),
