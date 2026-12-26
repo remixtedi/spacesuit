@@ -46,6 +46,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         state.applyAppearance()
+        // An open sheet (release notes, Comms' setup guide) would otherwise block quitting: updates would fail,
+        // and so would logging out. The sheet is attached just after this notification.
+        NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { note in
+            let window = note.object as? NSWindow
+            DispatchQueue.main.async { window?.attachedSheet?.preventsApplicationTerminationWhenModal = false }
+        }
         #if SNAPSHOT
         // Renders only: never takes the keys, changes system shortcuts or the wallpaper.
         Snapshot.run(state)
