@@ -264,17 +264,6 @@ struct WallhavenGrid: View {
 @MainActor @Observable
 private final class DrawnThumbnail { var image: NSImage? }
 
-/// A view of its own, so a picture that comes or goes redraws only this and not the whole tile.
-private struct DrawnThumbnailView: View {
-    let thumbnail: DrawnThumbnail
-
-    var body: some View {
-        if let image = thumbnail.image {
-            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-        }
-    }
-}
-
 private struct WallhavenTile: View {
     let wallpaper: Wallhaven.Wallpaper
     let saved: Bool
@@ -291,7 +280,12 @@ private struct WallhavenTile: View {
                 // can't push the tile wider than its column.
                 Theme.tile
                     .frame(maxWidth: .infinity).frame(height: large ? 150 : 90)
-                    .overlay { DrawnThumbnailView(thumbnail: thumbnail) }
+                    .overlay {
+                        // Read here, not in a view of its own: then SwiftUI kept hidden tiles' pictures once a preview had been open.
+                        if let image = thumbnail.image {
+                            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                        }
+                    }
                     .clipped()
 
                 HStack {
