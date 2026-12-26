@@ -197,7 +197,17 @@ struct MenuBarIcon: View {
         }
         let renderer = ImageRenderer(content: mark)
         renderer.scale = 2
-        let image = renderer.nsImage ?? NSImage()
+        // Into a plain bitmap: nsImage draws through Metal, which takes over 100 MB for a 36 x 36 pixel icon.
+        var bitmap: NSImage?
+        renderer.render(rasterizationScale: 2) { size, draw in
+            guard let context = CGContext(data: nil, width: Int(size.width * 2), height: Int(size.height * 2),
+                                          bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            context.scaleBy(x: 2, y: 2)
+            draw(context)
+            bitmap = context.makeImage().map { NSImage(cgImage: $0, size: size) }
+        }
+        let image = bitmap ?? renderer.nsImage ?? NSImage()
         image.isTemplate = true
         image.accessibilityDescription = badge ? "Spacesuit, AirPods not in High Stereo"
             : lit ? "Spacesuit" : "Spacesuit, all tools off"
