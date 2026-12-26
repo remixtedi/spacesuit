@@ -46,6 +46,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         state.applyAppearance()
+        // An open sheet (release notes, Comms' setup guide) would otherwise block quitting: updates would fail,
+        // and so would logging out. The sheet is attached just after this notification.
+        NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { note in
+            let window = note.object as? NSWindow
+            DispatchQueue.main.async { window?.attachedSheet?.preventsApplicationTerminationWhenModal = false }
+        }
         #if SNAPSHOT
         // Renders only: never takes the keys, changes system shortcuts or the wallpaper.
         Snapshot.run(state)
@@ -57,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         state.jetpack.start()
         state.visor.start()
         state.mcp.start()
+        // Before Usage.start, whose first signal would make a new install look like an updated one.
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        if ReleaseNotes.isFirstLaunchAfterUpdate(to: version) { state.showReleaseNotes() }
         Usage.start()
         state.updates.start()
         // `kill`, `killall` and a closing Terminal skip applicationWillTerminate, which would
@@ -135,6 +144,7 @@ final class AppState {
         try await MCP.perform(command, jetpack: jetpack, visor: visor, comms: comms)
     }
     let updates = Updates()
+    var showingReleaseNotes = false
     var pane: Pane = .jetpack
     /// The setting a search result points at; the pane scrolls to it and tints it briefly.
     var highlight: String?
@@ -147,7 +157,11 @@ final class AppState {
     }
 
     /// Set by any SwiftUI view that has one, so AppKit callbacks can open the window.
-    @ObservationIgnored var openWindow: OpenWindowAction?
+    @ObservationIgnored var openWindow: OpenWindowAction? {
+        didSet { if settingsWanted { openSettings() } }
+    }
+    /// Settings was asked for while the app was still starting, before any view could open it.
+    @ObservationIgnored private var settingsWanted = false
 
     /// What clicking a search result does: show the pane, then the content scrolls to the setting and tints it.
     func reveal(_ setting: String, in pane: Pane) {
@@ -158,8 +172,15 @@ final class AppState {
     }
 
     func openSettings() {
+        settingsWanted = openWindow == nil
         NSApp.activate()
         openWindow?(id: Self.settingsWindowID)
+    }
+
+    func showReleaseNotes() {
+        pane = .about
+        showingReleaseNotes = true
+        openSettings()
     }
 
     // Both open the About page, which shows how it goes.

@@ -131,6 +131,12 @@ if [ "${1:-}" = "--release" ]; then
     PUBLISHED=$(git ls-remote --tags origin "v$VERSION")
     [ -z "$PUBLISHED" ] || { echo "FAIL $VERSION is already published: raise it in VERSION"; exit 1; }
     [ -z "$(git status --porcelain)" ] || { echo "FAIL commit or stash your changes first: a release must match its tag"; exit 1; }
+    # This version's part of the release notes, for its GitHub page.
+    mkdir -p build
+    awk -v version="$VERSION" '/^## /{ mine = $2 == version; next } mine' CHANGELOG.md > build/release-notes.md
+    grep -q '^- ' build/release-notes.md || { echo "FAIL CHANGELOG.md has no changes under \"## $VERSION\""; exit 1; }
+    printf '%s\n' '**Install or update:** paste this into Terminal. A zip downloaded with a browser is blocked by macOS.' '' '```sh' \
+        'curl -fsSL https://raw.githubusercontent.com/remixtedi/spacesuit/main/install.sh | bash' '```' >> build/release-notes.md
     # The certificate install.sh accepts, by its hash. codesign fails if the keychain doesn't have it.
     SIGN_IDENTITY=$(sed -n 's/^CERT=//p' install.sh)
 fi
@@ -145,6 +151,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 # Apache-2.0 requires shipping the licence and the packages' NOTICE texts with the helper binary.
 cp -R NOTICE LICENSE LICENSES "$APP/Contents/Resources/"
+cp CHANGELOG.md "$APP/Contents/Resources/" # the release notes the app shows
 # Its presence is what lets the app update itself (Sources/Tools/Update), so only a release carries it.
 [ "${1:-}" != "--release" ] || cp install.sh "$APP/Contents/Resources/"
 # Whole-module, so the compiler writes one const-values file for the App Intents metadata below.
@@ -251,5 +258,5 @@ if [ "${1:-}" = "--release" ]; then
     ditto -c -k --keepParent "$APP" build/Spacesuit.zip
     echo "Zipped build/Spacesuit.zip. Try it, then publish it:"
     echo "  SPACESUIT_ZIP_URL=file://$PWD/build/Spacesuit.zip ./install.sh"
-    echo "  gh release create v$VERSION build/Spacesuit.zip --target $(git rev-parse HEAD) --generate-notes"
+    echo "  gh release create v$VERSION build/Spacesuit.zip --target $(git rev-parse HEAD) --title \"Spacesuit $VERSION\" --notes-file build/release-notes.md"
 fi

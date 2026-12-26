@@ -45,6 +45,7 @@ struct AboutPane: View {
                 }
             }
             HStack(spacing: 8) {
+                Button("Release Notes") { state.showingReleaseNotes = true }
                 Link("View on GitHub", destination: repo)
                 Link("Report an Issue", destination: repo.appendingPathComponent("issues"))
             }
@@ -59,5 +60,8 @@ struct AboutPane: View {
             .padding(.top, 28)
         }
         .frame(maxWidth: .infinity, minHeight: 520)
+        .sheet(isPresented: Bindable(state).showingReleaseNotes) { ReleaseNotesView() }
+        // The menu can switch pages under an open sheet, which would leave this on and open it again later.
+        .onDisappear { state.showingReleaseNotes = false }
     }
 }

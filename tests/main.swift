@@ -54,6 +54,8 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_update_is_off_in_a_build_without_the_installer", test_update_is_off_in_a_build_without_the_installer),
     ("test_update_notifies_once_per_version_and_asks_only_later", test_update_notifies_once_per_version_and_asks_only_later),
     ("test_update_check_by_hand_always_answers", test_update_check_by_hand_always_answers),
+    ("test_release_notes_parse_the_changelog", test_release_notes_parse_the_changelog),
+    ("test_release_notes_show_once_after_an_update", test_release_notes_show_once_after_an_update),
     // MCP
     ("test_mcp_requests_check_argument_names_and_types", test_mcp_requests_check_argument_names_and_types),
     ("test_mcp_tools_map_to_commands", test_mcp_tools_map_to_commands),
