@@ -88,3 +88,21 @@ private func release(_ version: String) -> Data { Data(#"{"tag_name": "v\#(versi
     found.announce(ask: false)
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))
 }
+
+func test_release_notes_parse_the_changelog() {
+    let notes = ReleaseNotes.parse("# Notes\n\nIntro\n- not a change\n\n## 0.2.0\n\n- One **bold**\n- Two\n\n## 0.1.0\n- Three\n")
+    check(notes == [ReleaseNotes(version: "0.2.0", changes: ["One **bold**", "Two"]), ReleaseNotes(version: "0.1.0", changes: ["Three"])],
+          "versions in order, with their changes, got \(notes)")
+    check(ReleaseNotes.parse("").isEmpty, "an empty file")
+}
+
+func test_release_notes_show_once_after_an_update() {
+    let suite = "spacesuit-release-notes-test", defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    func launch(_ version: String) -> Bool { ReleaseNotes.isFirstLaunchAfterUpdate(to: version, defaults: defaults) }
+    check(!launch("0.2.0"), "not on a new install")
+    check(!launch("0.2.0") && launch("0.3.0") && !launch("0.3.0"), "once, on the first launch of a new version")
+    defaults.removePersistentDomain(forName: suite)
+    defaults.set("2026-12-26", forKey: Usage.lastSentKey)
+    check(launch("0.2.0"), "after 0.1.0, which didn't keep its version")
+}

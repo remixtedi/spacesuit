@@ -182,7 +182,8 @@ build: after each rebuild the switch in Accessibility still looks on but no long
 
 ## Releasing
 
-1. Raise the number in [VERSION](VERSION) and merge that to `main`: the last part for fixes (0.1.1), the middle
+1. Raise the number in [VERSION](VERSION), add a section for it to [CHANGELOG.md](CHANGELOG.md) (people see it in the
+   app after the update, and on the GitHub release) and merge that to `main`: the last part for fixes (0.1.1), the middle
    one for new features (0.2.0). The build number is the commit count, so it goes up by itself.
 2. On an up-to-date `main`, run `scripts/build.sh --release`. It stops if that version is already published,
    signs with the self-signed "Spacesuit Release" certificate, makes `build/Spacesuit.zip` and prints the

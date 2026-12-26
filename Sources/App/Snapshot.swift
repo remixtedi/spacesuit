@@ -83,6 +83,7 @@ enum Snapshot {
         }
         steps.append {
             let views: [(AnyView, String)] = [(AnyView(AboutPane().frame(width: 640)), "about-update"), (AnyView(MenuContent()), "menu-update")]
+                + [(AnyView(ReleaseNotesView()), "release-notes")]
             for (view, name) in views {
                 let host = NSHostingView(rootView: view.environment(state).background(Theme.windowBackground))
                 host.frame = NSRect(origin: .zero, size: host.fittingSize)
