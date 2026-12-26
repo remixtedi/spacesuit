@@ -87,6 +87,7 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_leaves_shortcuts_the_user_turned_off", test_leaves_shortcuts_the_user_turned_off),
     ("test_swipe_end_without_motion_stops_tracking", test_swipe_end_without_motion_stops_tracking),
     ("test_companion_tap_is_on_only_during_a_swipe", test_companion_tap_is_on_only_during_a_swipe),
+    ("test_gestures_pass_while_the_swipe_tap_is_silently_off", test_gestures_pass_while_the_swipe_tap_is_silently_off),
     // Comms
     ("test_comms_four_cc_selectors_match_bt_audio_hal_plugin", test_comms_four_cc_selectors_match_bt_audio_hal_plugin),
     ("test_comms_discovery_carries_model_uid", test_comms_discovery_carries_model_uid),

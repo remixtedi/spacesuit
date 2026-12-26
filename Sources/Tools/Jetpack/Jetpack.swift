@@ -353,6 +353,9 @@ let companionCallback: CGEventTapCallBack = { proxy, type, ev, info in
         if swipeTracking, AXIsProcessTrusted() { enableCompanion(true) }
         return Unmanaged.passUnretained(ev)
     }
+    // macOS can turn the swipe tap off without a word. Until the timer below repairs it, nobody
+    // sees the swipe end, so gesture events must not be swallowed.
+    if let t = swipeTap, !CGEvent.tapIsEnabled(tap: t) { return Unmanaged.passUnretained(ev) }
     return swipeCallback(proxy, type, ev, info)
 }
 
@@ -381,7 +384,6 @@ func installSwipeTap() {
     // 5 s so swipes don't silently stop until the next restart.
     Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { _ in
         if swipeActive, AXIsProcessTrusted(), !CGEvent.tapIsEnabled(tap: tap) {
-            resetSwipeState() // a swipe's end may have been missed
             CGEvent.tapEnable(tap: tap, enable: true)
         }
     }

@@ -86,6 +86,19 @@ func test_companion_tap_is_on_only_during_a_swipe() {
     send(.ended, horizontal); expect(false, "end after a lost end")
 }
 
+// macOS can turn the swipe tap off without telling us. Gesture events must get through while it is off.
+func test_gestures_pass_while_the_swipe_tap_is_silently_off() {
+    swipeActive = true
+    defer { swipeActive = false; resetSwipeState(); swipeTap = nil }
+    let gesture = CGEvent(source: nil)!
+    gesture.setIntegerValueField(fieldCGSEventType, value: kCGSEventGesture)
+    _ = swipeCallback(proxy, .null, dock(.began, motion: kCGGestureMotionHorizontal), nil)
+    check(companionCallback(proxy, .null, gesture, nil) == nil, "swallowed during a swipe")
+    swipeTap = CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil) // not a tap, so it reads as off
+    check(companionCallback(proxy, .null, gesture, nil) != nil, "passed while the swipe tap is off")
+    check(swipeTracking, "the swipe goes on once the tap is back")
+}
+
 // Shortcuts the user already turned off must stay off after Jetpack quits.
 func test_leaves_shortcuts_the_user_turned_off() {
     UserDefaults.standard.set(false, forKey: "jetpack.systemShortcutsTurnedOff")
