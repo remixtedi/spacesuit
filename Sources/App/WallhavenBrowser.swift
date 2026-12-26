@@ -262,10 +262,29 @@ struct WallhavenGrid: View {
     }
 }
 
-/// A tile's drawn picture, in a class so it is freed as soon as the tile scrolls away: the grid keeps
-/// such tiles, and SwiftUI holds on to a hidden view's old @State value until it is drawn again.
-@MainActor @Observable
-private final class DrawnThumbnail { var image: NSImage? }
+/// A tile's drawn picture, shown in a layer SwiftUI knows nothing about. The grid keeps every tile it ever
+/// showed, and once SwiftUI has been given a picture, a hidden tile can hold on to it.
+@MainActor
+private final class DrawnThumbnail {
+    var image: NSImage? { didSet { view?.layer?.contents = image } }
+    weak var view: NSView?
+}
+
+private struct DrawnThumbnailView: NSViewRepresentable {
+    let thumbnail: DrawnThumbnail
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.layer = CALayer()
+        view.wantsLayer = true
+        view.layer?.contentsGravity = .resizeAspectFill
+        view.layer?.actions = ["contents": NSNull()] // appears at once, no fade
+        view.layer?.contents = thumbnail.image
+        thumbnail.view = view
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
 
 private struct WallhavenTile: View {
     let wallpaper: Wallhaven.Wallpaper
@@ -283,12 +302,7 @@ private struct WallhavenTile: View {
                 // can't push the tile wider than its column.
                 Theme.tile
                     .frame(maxWidth: .infinity).frame(height: large ? 150 : 90)
-                    .overlay {
-                        // Read here, not in a view of its own: then SwiftUI kept hidden tiles' pictures once a preview had been open.
-                        if let image = thumbnail.image {
-                            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                        }
-                    }
+                    .overlay { DrawnThumbnailView(thumbnail: thumbnail).allowsHitTesting(false) }
                     .clipped()
 
                 HStack {
@@ -306,8 +320,13 @@ private struct WallhavenTile: View {
         .buttonStyle(.plain)
         .help(saved ? "In your wallpapers folder" : "Preview")
         // A popover, not a sheet: it closes when you click anywhere outside it.
-        .popover(isPresented: $previewing, arrowEdge: .bottom) {
-            WallhavenPreview(wallpaper: wallpaper, image: thumbnail.image).environment(state)
+        // Attached only while open: one on every tile doubled the work of scrolling through new pages.
+        .background {
+            if previewing {
+                Color.clear.popover(isPresented: $previewing, arrowEdge: .bottom) {
+                    WallhavenPreview(wallpaper: wallpaper, image: thumbnail.image).environment(state)
+                }
+            }
         }
         .onAppear { if let image = thumbnails.enter(wallpaper.id) { thumbnail.image = image } }
         .task(id: wallpaper.id) {
