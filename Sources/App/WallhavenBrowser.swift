@@ -90,7 +90,11 @@ final class WallhavenThumbnails {
     private let jpegs = NSCache<NSString, NSData>()
     /// Pictures just off screen, about 1 MB each, newest at the end: of tiles that left last, and of neighbors drawn ahead.
     private var left: Drawn = [], ahead: Drawn = []
-    private var inView: Set<String> = [], drawing: Set<String> = []
+    private var inView: Set<String> = []
+    /// Pictures on their way for neighbors.
+    private var loads: [String: Task<NSImage?, Never>] = [:]
+    /// Neighbors fetched ahead without having been seen: tried once, so a failing site isn't asked over and over.
+    private var tried: Set<String> = []
     /// Every tile whose thumbnail has arrived, also after it outgrew `jpegs`.
     private var fetched: Set<String> = []
     /// Tiles leave after a new search or a closing window has emptied this: nothing of theirs is kept.
@@ -105,6 +109,8 @@ final class WallhavenThumbnails {
         closed = true
         jpegs.removeAllObjects()
         fetched = []
+        tried = []
+        loads.values.forEach { $0.cancel() }
         left = []
         ahead = []
     }
@@ -125,8 +131,29 @@ final class WallhavenThumbnails {
         left.removeFirst(max(0, left.count - inView.count / 2))
     }
 
-    /// The tile's picture, drawn from the kept JPEG or a new download.
+    /// The picture of a tile in view. One already on its way is waited for, but if that fails or takes
+    /// another two seconds the tile fetches its own.
     func picture(_ wallpaper: Wallhaven.Wallpaper, large: Bool) async -> NSImage? {
+        guard let load = loads[wallpaper.id] else { return await fetch(wallpaper, large: large) }
+        return await withTaskGroup(of: NSImage?.self) { group in
+            group.addTask {
+                if let image = await load.value { return image }
+                return await self.fetch(wallpaper, large: large)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(2))
+                return await self.fetch(wallpaper, large: large)
+            }
+            let image = await group.next() ?? nil
+            group.cancelAll()
+            load.cancel() // also when the tile has left meanwhile
+            return image
+        }
+    }
+
+    /// Drawn from the kept JPEG or a new download.
+    private func fetch(_ wallpaper: Wallhaven.Wallpaper, large: Bool) async -> NSImage? {
+        guard !Task.isCancelled else { return nil }
         let key = wallpaper.id as NSString
         if let jpeg = jpegs.object(forKey: key) { return await draw(jpeg as Data, large: large) }
         guard let data = try? await Wallhaven.thumbnailData(wallpaper, large: large),
@@ -141,17 +168,23 @@ final class WallhavenThumbnails {
     }
 
     /// Draws the neighbors of a tile in view, nearest first, so they come into view with their pictures.
-    /// Fetches only those fetched before that outgrew `jpegs`: tiles flung past were never seen, and may never be.
+    /// Fetches those seen before that outgrew `jpegs`, and in the window (`large`) also the next ones down, once this
+    /// tile has its own picture: tiles flung past never get that far.
     func drawAhead(of wallpaper: Wallhaven.Wallpaper, large: Bool) async {
         guard let index = results.firstIndex(of: wallpaper) else { return }
         for near in (1...max(1, inView.count / 2)).flatMap({ [index - $0, index + $0] }) where results.indices.contains(near) {
             let id = results[near].id
             guard !Task.isCancelled else { return }
-            guard !inView.contains(id), !drawing.contains(id), !(left + ahead).contains(where: { $0.id == id }),
-                  fetched.contains(id) else { continue }
-            drawing.insert(id)
-            let image = await picture(results[near], large: large)
-            drawing.remove(id)
+            guard !inView.contains(id), loads[id] == nil, !(left + ahead).contains(where: { $0.id == id }),
+                  fetched.contains(id) || large && near > index && fetched.contains(wallpaper.id) && tried.insert(id).inserted
+            else { continue }
+            let next = results[near], load = Task { await fetch(next, large: large) }
+            loads[id] = load
+            // Scrolled away: nobody waits for it any more, unless it came into view meanwhile.
+            let image = await withTaskCancellationHandler { await load.value } onCancel: {
+                Task { @MainActor in if !inView.contains(id) { load.cancel() } }
+            }
+            loads[id] = nil
             guard !closed, !inView.contains(id), let image else { continue }
             ahead.append((id, image))
             ahead.removeFirst(max(0, ahead.count - inView.count))
