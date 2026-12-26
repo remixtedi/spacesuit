@@ -175,9 +175,11 @@ build: after each rebuild the switch in Accessibility still looks on but no long
 
 ## Releasing
 
-1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `scripts/build.sh` and merge that to `main`.
-2. On an up-to-date `main`, run `scripts/build.sh --release`. It signs with the self-signed "Spacesuit Release"
-   certificate, makes `build/Spacesuit.zip` and prints the commands for the next two steps.
+1. Raise the number in [VERSION](VERSION) and merge that to `main`: the last part for fixes (0.1.1), the middle
+   one for new features (0.2.0). The build number is the commit count, so it goes up by itself.
+2. On an up-to-date `main`, run `scripts/build.sh --release`. It stops if that version is already published,
+   signs with the self-signed "Spacesuit Release" certificate, makes `build/Spacesuit.zip` and prints the
+   commands for the next two steps.
 3. Install that zip with the printed `install.sh` command and check that the app works.
 4. Publish it with the printed `gh release create` command. `install.sh` picks it up at once.
 
