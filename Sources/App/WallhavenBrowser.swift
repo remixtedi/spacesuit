@@ -33,6 +33,14 @@ final class WallhavenFeed {
         return "\(Int(size.0))x\(Int(size.1))"
     }
 
+    /// A tile came into view. The next page loads as soon as the last one (24 pictures) starts to show, so
+    /// scrolling doesn't stop at the end to wait. After an error only the very last tile tries again.
+    func appeared(_ id: String) {
+        guard let index = results.lastIndex(where: { $0.id == id }) else { return }
+        let below = results.count - 1 - index
+        if below == 0 || error == nil && below < 24 { search(more: true) }
+    }
+
     /// A new search replaces the results; `more` appends the next page, once, if there is one.
     func search(more: Bool = false) {
         if more {
@@ -165,7 +173,7 @@ extension AppState {
     }
 }
 
-/// The wallhaven window: search on top, results below, and the next page loads on reaching the end.
+/// The wallhaven window: search on top, results below, and the next page loads ahead of the scrolling.
 struct WallhavenBrowser: View {
     static let windowID = "wallhaven"
     @Environment(AppState.self) private var state
@@ -214,7 +222,7 @@ private struct WallhavenResults: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    WallhavenGrid(results: feed.results, thumbnails: feed.thumbnails, large: true) { feed.search(more: true) }
+                    WallhavenGrid(results: feed.results, thumbnails: feed.thumbnails, large: true, appeared: feed.appeared)
                     if feed.searching {
                         ProgressView().controlSize(.small)
                     }
@@ -232,31 +240,30 @@ private struct WallhavenResults: View {
     }
 }
 
-/// Wallhaven results as tiles; clicking one opens its preview in a popover. `reachedEnd` runs when the
-/// last tile comes into view. `large` tiles (the browser window) use wallhaven's larger thumbnails.
+/// Wallhaven results as tiles; clicking one opens its preview in a popover. `appeared` gets the id of each
+/// tile that comes into view. `large` tiles (the browser window) use wallhaven's larger thumbnails.
 struct WallhavenGrid: View {
     let results: [Wallhaven.Wallpaper]
     let thumbnails: WallhavenThumbnails
     let large: Bool
     let columns: [GridItem]
-    var reachedEnd: (() -> Void)?
+    var appeared: ((String) -> Void)?
     @Environment(AppState.self) private var state
 
     init(results: [Wallhaven.Wallpaper], thumbnails: WallhavenThumbnails, large: Bool = false,
-         columns: [GridItem]? = nil, reachedEnd: (() -> Void)? = nil) {
+         columns: [GridItem]? = nil, appeared: ((String) -> Void)? = nil) {
         self.results = results
         self.thumbnails = thumbnails
         self.large = large
         self.columns = columns ?? [GridItem(.adaptive(minimum: large ? 220 : 160), spacing: 10)]
-        self.reachedEnd = reachedEnd
+        self.appeared = appeared
     }
 
     var body: some View {
-        let last = results.last?.id // not the list itself: every tile ever shown would hold on to its own copy
         LazyVGrid(columns: columns, spacing: 10) {
             ForEach(results) { wallpaper in
                 WallhavenTile(wallpaper: wallpaper, saved: state.isSaved(wallpaper), large: large, thumbnails: thumbnails)
-                    .onAppear { if wallpaper.id == last { reachedEnd?() } }
+                    .onAppear { appeared?(wallpaper.id) }
             }
         }
         // SwiftUI keeps a closed window's views, and the feed with them.
