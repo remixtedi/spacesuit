@@ -27,7 +27,7 @@ struct AboutPane: View {
                     Button(state.updates.installing ? "Updating…" : "Update to \(version)", action: state.updates.install)
                         .buttonStyle(.borderedProminent).tint(Theme.accent)
                         .disabled(state.updates.installing)
-                    Text(state.updates.error ?? "Spacesuit closes and opens again when the update is ready.")
+                    Text(state.updates.error ?? "Spacesuit closes and reopens when it's ready.")
                         .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center).frame(width: 340)
                 }

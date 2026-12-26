@@ -15,7 +15,8 @@ URL="${SPACESUIT_ZIP_URL:-https://github.com/remixtedi/spacesuit/releases/latest
 
 fail() { echo "Spacesuit was not installed: $*" >&2; exit 1; }
 
-running() { pgrep -U "$UID" -x Spacesuit >/dev/null; }
+# -a: when Spacesuit runs this script to update itself, pgrep and pkill would otherwise skip it.
+running() { pgrep -a -U "$UID" -x Spacesuit >/dev/null; }
 
 # A function called on the last line, so a download cut off halfway runs nothing.
 main() {
@@ -40,7 +41,7 @@ main() {
 
     # A plain TERM is a normal quit for Spacesuit: it gives Ctrl+arrow back to macOS first.
     if running; then
-        pkill -U "$UID" -x Spacesuit || true
+        pkill -a -U "$UID" -x Spacesuit || true
         for _ in $(seq 50); do running || break; sleep 0.1; done
         ! running || fail "Spacesuit is still running. Quit it and try again."
     fi
