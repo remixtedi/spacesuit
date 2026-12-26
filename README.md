@@ -48,7 +48,8 @@ curl -fsSL https://raw.githubusercontent.com/remixtedi/spacesuit/main/install.sh
 [install.sh](install.sh) downloads the latest release, checks its signature, copies Spacesuit to /Applications
 and opens it. After that, Spacesuit notifies you when a new version is out, shows it in its menu and in the settings
 window, and updates itself when you click **Update** (0.1.0 can't yet: run the command again). **Check for Updates**
-in the menu and on the About page looks right away. To install somewhere else, end the line with
+in the menu and on the About page looks right away. For the
+notification, macOS asks for your permission once; Settings › General shows what you chose. To install somewhere else, end the line with
 `| INSTALL_DIR=~/Applications bash`.
 
 Spacesuit isn't notarized by Apple, so macOS blocks the zip from the Releases page if you download it with a

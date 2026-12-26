@@ -1,6 +1,7 @@
 import AVFoundation
 import ServiceManagement
 import SwiftUI
+import UserNotifications
 
 struct GeneralPane: View {
     @Environment(AppState.self) private var state
@@ -10,6 +11,7 @@ struct GeneralPane: View {
     @State private var loginError: String?
     @AppStorage(Usage.enabledKey) private var shareUsage = true
     @AppStorage(Updates.enabledKey) private var checkForUpdates = true
+    @State private var notifications: UNAuthorizationStatus?
     @State private var connections = MCPConnections()
 
     var body: some View {
@@ -58,6 +60,21 @@ struct GeneralPane: View {
                         StatusLabel(text: "Not allowed", color: Theme.accent)
                     }
                 }
+                SettingsRow(title: "Notifications", caption: "Used for new versions, and by Comms when your AirPods drop.") {
+                    switch notifications {
+                    case nil: EmptyView()
+                    case .authorized, .provisional: StatusLabel(text: "Allowed", color: Theme.on)
+                    case .notDetermined:
+                        Button("Allow") {
+                            Task { _ = await Updates.notificationsAllowed(ask: true); await readNotifications() }
+                        }
+                        .controlSize(.small)
+                        StatusLabel(text: "Not asked yet", color: Theme.textTertiary)
+                    default:
+                        Button("Open Settings", action: Updates.openNotificationSettings).controlSize(.small)
+                        StatusLabel(text: "Not allowed", color: Theme.accent)
+                    }
+                }
                 SettingsRow(title: "Wallpaper settings file", caption: "Used by Visor. No permission needed.") {
                     let path = WallpaperStore.file.path
                     if FileManager.default.isWritableFile(atPath: path) {
@@ -91,6 +108,11 @@ struct GeneralPane: View {
         #if !SNAPSHOT // snapshots must not run the user's claude or codex
         .onChange(of: state.mcp.enabled) { _, on in if on { connections.refresh() } }
         #endif
+        .task { await readNotifications() }
+        // Back from System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await readNotifications() }
+        }
         .onAppear {
             loginStatus = SMAppService.mainApp.status
             state.comms.refreshMicrophoneAuthorizationStatus()
@@ -98,6 +120,10 @@ struct GeneralPane: View {
             if state.mcp.enabled { connections.refresh() }
             #endif
         }
+    }
+
+    private func readNotifications() async {
+        notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
     private static let mcpCaption = "Lets AI apps such as Claude Code switch desktops, control Comms and Visor, and "

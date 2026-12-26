@@ -328,6 +328,7 @@ enum SearchIndex {
         SearchItem(title: "Check for updates", location: "General › App", pane: .general, keywords: "update upgrade version new release github network internet"),
         SearchItem(title: "Appearance", location: "General › App", pane: .general, keywords: "dark light mode theme"),
         SearchItem(title: "Accessibility", location: "General › Permissions", pane: .general, keywords: "permission privacy"),
+        SearchItem(title: "Notifications", location: "General › Permissions", pane: .general, keywords: "permission alert banner update"),
         SearchItem(title: "Wallpaper settings file", location: "General › Permissions", pane: .general),
         SearchItem(title: "Microphone", location: "General › Permissions", pane: .general, keywords: "permission privacy mic"),
         SearchItem(title: "Allow AI agents (MCP)", location: "General › AI agents", pane: .general,

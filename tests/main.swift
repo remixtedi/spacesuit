@@ -52,7 +52,7 @@ let tests: [(String, @MainActor () -> Void)] = [
     ("test_update_offers_only_a_newer_release", test_update_offers_only_a_newer_release),
     ("test_update_shows_why_the_installer_stopped", test_update_shows_why_the_installer_stopped),
     ("test_update_is_off_in_a_build_without_the_installer", test_update_is_off_in_a_build_without_the_installer),
-    ("test_update_notifies_once_per_version", test_update_notifies_once_per_version),
+    ("test_update_notifies_once_per_version_and_asks_only_later", test_update_notifies_once_per_version_and_asks_only_later),
     ("test_update_check_by_hand_always_answers", test_update_check_by_hand_always_answers),
     // MCP
     ("test_mcp_requests_check_argument_names_and_types", test_mcp_requests_check_argument_names_and_types),

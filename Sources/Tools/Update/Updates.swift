@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 import UserNotifications
 
@@ -26,39 +26,58 @@ final class Updates {
     @ObservationIgnored private let script: URL?
     @ObservationIgnored private let current: String
     @ObservationIgnored private let fetch: @Sendable () async -> Data?
+    @ObservationIgnored private let mayNotify: @Sendable (_ ask: Bool) async -> Bool
     @ObservationIgnored private let notify: (_ version: String) -> Void
+    @ObservationIgnored private var announcing = false
     @ObservationIgnored private var lastCheck = Date.distantPast
     @ObservationIgnored private var timer: Timer?
 
     init(script: URL? = Bundle.main.url(forResource: "install", withExtension: "sh"),
          current: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
          fetch: @escaping @Sendable () async -> Data? = Updates.askGitHub,
+         mayNotify: @escaping @Sendable (_ ask: Bool) async -> Bool = Updates.notificationsAllowed,
          notify: @escaping (_ version: String) -> Void = Updates.postNotification) {
         self.script = script
         self.current = current
         self.fetch = fetch
+        self.mayNotify = mayNotify
         self.notify = notify
     }
 
     /// False in a build of your own.
     var supported: Bool { script != nil }
 
-    /// Checks now, then every hour whether a day has passed: a menu bar app stays open for days.
+    /// Checks now, then every 10 minutes whether a day has passed: a menu bar app stays open for days.
+    /// Asks to send notifications no sooner than the first of those: macOS takes quitting with its question
+    /// still open for a no and never asks again, and Spacesuit restarts during setup and when it updates.
     func start() {
         checkIfDue()
-        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkIfDue() }
+        timer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.checkIfDue()
+                self?.announce(ask: true)
+            }
         }
     }
 
     func checkIfDue() {
         guard supported, Self.enabled, Date().timeIntervalSince(lastCheck) >= 86_400 else { return }
         Task {
-            // A failed check isn't counted, so it is tried again within the hour.
+            // A failed check isn't counted, so it is tried again in 10 minutes.
             guard let release = await fetch(), Self.enabled else { return }
             received(release)
-            guard let available, UserDefaults.standard.string(forKey: Self.notifiedKey) != available else { return }
-            // Once per version, not every day until it is installed.
+            announce(ask: false)
+        }
+    }
+
+    /// Notifies about the version found, once: not every day until it is installed.
+    func announce(ask: Bool) {
+        guard supported, Self.enabled, !announcing else { return }
+        announcing = true // the question can stay open for hours
+        Task {
+            let allowed = await mayNotify(ask)
+            announcing = false
+            guard allowed, let available, UserDefaults.standard.string(forKey: Self.notifiedKey) != available else { return }
             UserDefaults.standard.set(available, forKey: Self.notifiedKey)
             notify(available)
         }
@@ -75,6 +94,8 @@ final class Updates {
             guard let release else { return message = "Couldn't check GitHub for a new version. Try again later." }
             received(release)
             if available == nil { message = "You have the newest version." }
+            // They are looking at it, so no notification for this one.
+            else { UserDefaults.standard.set(available, forKey: Self.notifiedKey) }
         }
     }
 
@@ -91,17 +112,30 @@ final class Updates {
         return data
     }
 
-    /// macOS asks for permission the first time. If the user says no, the menu and settings still show the update.
+    /// With `ask`, macOS asks the user if it hasn't before, and this returns once they answer.
+    nonisolated static func notificationsAllowed(ask: Bool) async -> Bool {
+        if isTestBuild { fatalError("tests must never ask for a permission") }
+        let center = UNUserNotificationCenter.current()
+        switch await center.notificationSettings().authorizationStatus {
+        case .authorized, .provisional: return true
+        case .notDetermined where ask: return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        default: return false
+        }
+    }
+
+    static func openNotificationSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)")!)
+    }
+
     nonisolated static func postNotification(_ version: String) {
         if isTestBuild { fatalError("tests must never post a real notification") }
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            let content = UNMutableNotificationContent()
-            content.title = "Spacesuit \(version) is available"
-            content.body = "Click to see it and update."
-            center.add(UNNotificationRequest(identifier: notificationID, content: content, trigger: nil))
-        }
+        let content = UNMutableNotificationContent()
+        content.title = "Spacesuit \(version) is available"
+        content.body = "Click to see it and update."
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: notificationID, content: content, trigger: nil))
     }
 
     /// The user turned checking off: forget what was found, and check at once when it is turned on again.

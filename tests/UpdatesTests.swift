@@ -42,29 +42,38 @@ private func release(_ version: String) -> Data { Data(#"{"tag_name": "v\#(versi
     while !done(), Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
 }
 
-@MainActor func test_update_notifies_once_per_version() {
+@MainActor func test_update_notifies_once_per_version_and_asks_only_later() {
     defer { UserDefaults.standard.removeObject(forKey: Updates.notifiedKey) }
-    var notified: [String] = []
+    var notified: [String] = [], allowed = false, asked = 0
     // Each one is a new launch, which checks at once.
-    func launch(_ newest: String) {
+    func launch(_ newest: String) -> Updates {
         let updates = Updates(script: URL(fileURLWithPath: "/unused"), current: "0.1.0", fetch: { release(newest) },
+                              mayNotify: { ask in await MainActor.run { if ask { asked += 1; allowed = true }; return allowed } },
                               notify: { notified.append($0) })
         updates.checkIfDue()
         wait { updates.available != nil }
+        settle()
         check(updates.available == newest, "\(newest) is offered")
+        return updates
     }
-    launch("0.2.0")
-    launch("0.2.0")
+    func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    let first = launch("0.2.0")
+    check(asked == 0 && notified.isEmpty, "a launch never asks for the permission")
+    first.announce(ask: true)
+    settle()
+    check(asked == 1 && notified == ["0.2.0"], "once allowed, the version found before is announced, got \(notified)")
+    _ = launch("0.2.0")
     check(notified == ["0.2.0"], "one notification for one version, got \(notified)")
-    launch("0.3.0")
+    _ = launch("0.3.0")
     check(notified == ["0.2.0", "0.3.0"], "and another for the next, got \(notified)")
 }
 
 @MainActor func test_update_check_by_hand_always_answers() {
     UserDefaults.standard.set(false, forKey: Updates.enabledKey) // the daily check is off
-    defer { UserDefaults.standard.removeObject(forKey: Updates.enabledKey) }
+    defer { for key in [Updates.enabledKey, Updates.notifiedKey] { UserDefaults.standard.removeObject(forKey: key) } }
     func answer(_ data: Data?) -> Updates {
         let updates = Updates(script: URL(fileURLWithPath: "/unused"), current: "0.1.0", fetch: { data },
+                              mayNotify: { _ in true },
                               notify: { _ in check(false, "no notification for a check by hand") })
         updates.checkNow()
         check(updates.checking, "checking")
@@ -75,4 +84,7 @@ private func release(_ version: String) -> Data { Data(#"{"tag_name": "v\#(versi
     check(answer(nil).message?.hasPrefix("Couldn't check GitHub") == true, "GitHub didn't answer")
     let found = answer(release("0.2.0"))
     check(found.available == "0.2.0" && found.message == nil, "a newer version")
+    UserDefaults.standard.removeObject(forKey: Updates.enabledKey) // the daily check is on again
+    found.announce(ask: false)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
 }
