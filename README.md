@@ -191,8 +191,9 @@ build: after each rebuild the switch in Accessibility still looks on but no long
 4. Publish it with the printed `gh release create` command. `install.sh` picks it up at once.
 
 Keep a backup of the "Spacesuit Release" certificate and its private key (export it from Keychain Access as a
-.p12). `install.sh` accepts only that certificate, and macOS ties the Accessibility and microphone permissions to
-it, so with a new one everybody has to allow them again.
+.p12). Installed copies accept only updates signed with it, so with a new one nobody's Spacesuit can update itself:
+everybody has to run the install command again. macOS also ties the Accessibility and microphone permissions to it,
+so they have to allow those again too.
 
 ## Layout
 
