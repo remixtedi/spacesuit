@@ -98,6 +98,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
     }
+
+    // Clicking "Spacesuit 0.2.0 is available" shows the page with the Update button.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let isUpdate = response.notification.request.identifier == Updates.notificationID
+        DispatchQueue.main.async { [self] in
+            if isUpdate { state.pane = .about; state.openSettings() }
+            completionHandler()
+        }
+    }
 }
 
 enum Pane: Hashable { case jetpack, visor, comms, general, about }
@@ -150,6 +160,19 @@ final class AppState {
     func openSettings() {
         NSApp.activate()
         openWindow?(id: Self.settingsWindowID)
+    }
+
+    // Both open the About page, which shows how it goes.
+    func checkForUpdates() {
+        pane = .about
+        openSettings()
+        updates.checkNow()
+    }
+
+    func installUpdate() {
+        pane = .about
+        openSettings()
+        updates.install()
     }
 
     func applyAppearance() {

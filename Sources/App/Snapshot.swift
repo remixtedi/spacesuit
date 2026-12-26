@@ -76,9 +76,12 @@ enum Snapshot {
                 }
             }
         }
-        // A newer version is out: the About page and the menu offer it.
+        // A newer version is out: the sidebar, the About page and the menu offer it.
+        for appearance in ["light", "dark"] {
+            steps.append { state.appearance = appearance; state.pane = .visor; state.updates.available = "9.9.9" }
+            steps.append { capture(window(), to: dir.appendingPathComponent("\(appearance)-sidebar-update.png")) }
+        }
         steps.append {
-            state.updates.available = "9.9.9"
             let views: [(AnyView, String)] = [(AnyView(AboutPane().frame(width: 640)), "about-update"), (AnyView(MenuContent()), "menu-update")]
             for (view, name) in views {
                 let host = NSHostingView(rootView: view.environment(state).background(Theme.windowBackground))

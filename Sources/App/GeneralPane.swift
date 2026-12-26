@@ -28,7 +28,7 @@ struct GeneralPane: View {
                 }
                 SettingsRow(title: "Check for updates",
                             caption: state.updates.supported
-                                ? "Once a day, asks GitHub for the newest version. Installs it only when you click Update."
+                                ? "Once a day, asks GitHub for the newest version and notifies you. Installs it only when you click Update."
                                 : "You built this copy yourself, so it doesn't update itself.") {
                     Switch(isOn: $checkForUpdates).disabled(!state.updates.supported)
                 }

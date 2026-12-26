@@ -32,10 +32,9 @@ struct MenuContent: View {
             MenuItem(title: "Open Wallpapers Folder") { close(); wall.openFolder() }
             MenuSeparator()
             if let version = state.updates.available {
-                // The About page shows how it goes.
-                MenuItem(title: "Update to \(version)") {
-                    close(); state.pane = .about; state.openSettings(); state.updates.install()
-                }
+                MenuItem(title: "Update to \(version)") { close(); state.installUpdate() }
+            } else {
+                MenuItem(title: "Check for Updates…") { close(); state.checkForUpdates() }
             }
             MenuItem(title: "Settings…", shortcut: "⌘,") { close(); state.openSettings() }
                 .keyboardShortcut(",")

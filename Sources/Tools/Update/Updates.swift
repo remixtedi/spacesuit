@@ -1,30 +1,43 @@
 import Foundation
 import Observation
+import UserNotifications
 
-/// Looks for a newer release on GitHub once a day, and installs it when the user asks.
+/// Looks for a newer release on GitHub once a day, says so in a notification, and installs it when the user asks.
 /// Installing runs the install.sh inside this copy of Spacesuit, which refuses a download that isn't signed
 /// with the release certificate. Only release builds carry that script (see scripts/build.sh): updating a
 /// build of your own would change its signature, and macOS would drop its permissions.
 @MainActor
 @Observable
 final class Updates {
-    static let latest = URL(string: "https://api.github.com/repos/remixtedi/spacesuit/releases/latest")!
-    static let enabledKey = "update.check"
+    nonisolated static let latest = URL(string: "https://api.github.com/repos/remixtedi/spacesuit/releases/latest")!
+    static let enabledKey = "update.check", notifiedKey = "update.notified"
+    nonisolated static let notificationID = "update"
 
     /// On until the user turns it off in General › App.
     static var enabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
 
     /// The newer version that can be installed, such as "0.2.0".
     var available: String?
+    private(set) var checking = false
     private(set) var installing = false
-    private(set) var error: String?
+    /// How the last check or update the user asked for ended.
+    private(set) var message: String?
 
     @ObservationIgnored private let script: URL?
+    @ObservationIgnored private let current: String
+    @ObservationIgnored private let fetch: @Sendable () async -> Data?
+    @ObservationIgnored private let notify: (_ version: String) -> Void
     @ObservationIgnored private var lastCheck = Date.distantPast
     @ObservationIgnored private var timer: Timer?
 
-    init(script: URL? = Bundle.main.url(forResource: "install", withExtension: "sh")) {
+    init(script: URL? = Bundle.main.url(forResource: "install", withExtension: "sh"),
+         current: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+         fetch: @escaping @Sendable () async -> Data? = Updates.askGitHub,
+         notify: @escaping (_ version: String) -> Void = Updates.postNotification) {
         self.script = script
+        self.current = current
+        self.fetch = fetch
+        self.notify = notify
     }
 
     /// False in a build of your own.
@@ -40,19 +53,61 @@ final class Updates {
 
     func checkIfDue() {
         guard supported, Self.enabled, Date().timeIntervalSince(lastCheck) >= 86_400 else { return }
-        if isTestBuild { fatalError("tests must never ask GitHub for a release") }
         Task {
             // A failed check isn't counted, so it is tried again within the hour.
-            guard let (data, response) = try? await URLSession(configuration: Wallhaven.configuration).data(from: Self.latest),
-                  (response as? HTTPURLResponse)?.statusCode == 200, Self.enabled else { return }
-            lastCheck = Date()
-            available = Self.newer(in: data, than: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+            guard let release = await fetch(), Self.enabled else { return }
+            received(release)
+            guard let available, UserDefaults.standard.string(forKey: Self.notifiedKey) != available else { return }
+            // Once per version, not every day until it is installed.
+            UserDefaults.standard.set(available, forKey: Self.notifiedKey)
+            notify(available)
+        }
+    }
+
+    /// The user asked, so this also runs with the daily check off, and always ends in an answer.
+    func checkNow() {
+        guard supported, !checking, !installing else { return }
+        checking = true
+        message = nil
+        Task {
+            let release = await fetch()
+            checking = false
+            guard let release else { return message = "Couldn't check GitHub for a new version. Try again later." }
+            received(release)
+            if available == nil { message = "You have the newest version." }
+        }
+    }
+
+    private func received(_ release: Data) {
+        lastCheck = Date()
+        available = Self.newer(in: release, than: current)
+    }
+
+    /// GitHub's description of the newest release, or nil if it didn't answer.
+    nonisolated static func askGitHub() async -> Data? {
+        if isTestBuild { fatalError("tests must never ask GitHub for a release") }
+        guard let (data, response) = try? await URLSession(configuration: Wallhaven.configuration).data(from: latest),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
+    }
+
+    /// macOS asks for permission the first time. If the user says no, the menu and settings still show the update.
+    nonisolated static func postNotification(_ version: String) {
+        if isTestBuild { fatalError("tests must never post a real notification") }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Spacesuit \(version) is available"
+            content.body = "Click to see it and update."
+            center.add(UNNotificationRequest(identifier: notificationID, content: content, trigger: nil))
         }
     }
 
     /// The user turned checking off: forget what was found, and check at once when it is turned on again.
     func forget() {
         available = nil
+        message = nil
         lastCheck = .distantPast
     }
 
@@ -70,7 +125,7 @@ final class Updates {
     func install() {
         guard let script, !installing else { return }
         installing = true
-        error = nil
+        message = nil
         // A file, not a pipe: the script outlives this process, and writing to a closed pipe would kill it.
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("spacesuit-update.log")
         FileManager.default.createFile(atPath: log.path, contents: nil)
@@ -78,8 +133,9 @@ final class Updates {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/bash")
         task.arguments = [script.path]
+        // Without the test address: `open` hands it on to an app installed with it, which would install that zip again.
         task.environment = ProcessInfo.processInfo.environment
-            .merging(["INSTALL_DIR": Bundle.main.bundleURL.deletingLastPathComponent().path]) { $1 }
+            .merging(["INSTALL_DIR": Bundle.main.bundleURL.deletingLastPathComponent().path, "SPACESUIT_ZIP_URL": ""]) { $1 }
         task.standardOutput = output
         task.standardError = output
         task.terminationHandler = { [weak self] _ in
@@ -91,6 +147,6 @@ final class Updates {
 
     private func stopped(_ reason: String?) {
         installing = false
-        error = reason ?? "The update stopped."
+        message = reason ?? "The update stopped."
     }
 }

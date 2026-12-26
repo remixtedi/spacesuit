@@ -4,6 +4,14 @@ struct AboutPane: View {
     @Environment(AppState.self) private var state
     private let repo = URL(string: "https://github.com/remixtedi/spacesuit")!
 
+    private var updates: Updates { state.updates }
+
+    private var note: String? {
+        if let message = updates.message { return message }
+        if updates.available != nil { return "Spacesuit closes and reopens when it's ready." }
+        return updates.supported ? nil : "You built this copy yourself, so it doesn't update itself."
+    }
+
     var body: some View {
         VStack(spacing: 20) {
             VStack(spacing: 14) {
@@ -22,13 +30,17 @@ struct AboutPane: View {
                     .font(.system(size: 13)).foregroundStyle(Theme.sidebarText)
                     .multilineTextAlignment(.center).frame(width: 340)
             }
-            if let version = state.updates.available {
-                VStack(spacing: 8) {
-                    Button(state.updates.installing ? "Updating…" : "Update to \(version)", action: state.updates.install)
+            VStack(spacing: 8) {
+                if let version = updates.available {
+                    Button(updates.installing ? "Updating…" : "Update to \(version)", action: updates.install)
                         .buttonStyle(.borderedProminent).tint(Theme.accent)
-                        .disabled(state.updates.installing)
-                    Text(state.updates.error ?? "Spacesuit closes and reopens when it's ready.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                        .disabled(updates.installing)
+                } else {
+                    Button(updates.checking ? "Checking…" : "Check for Updates", action: updates.checkNow)
+                        .disabled(updates.checking || !updates.supported)
+                }
+                if let note {
+                    Text(note).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center).frame(width: 340)
                 }
             }
