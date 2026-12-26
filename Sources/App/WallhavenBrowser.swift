@@ -96,6 +96,7 @@ final class WallhavenThumbnails {
     func close() {
         closed = true
         jpegs.removeAllObjects()
+        fetched = []
         left = []
         ahead = []
     }
@@ -124,8 +125,10 @@ final class WallhavenThumbnails {
               let image = await draw(data, large: large) else { return nil }
         // An exact-size copy: the downloaded Data can hold far more than its length.
         let jpeg = data.withUnsafeBytes { NSData(bytes: $0.baseAddress, length: $0.count) }
-        if !closed { jpegs.setObject(jpeg, forKey: key, cost: jpeg.length) }
-        fetched.insert(wallpaper.id)
+        if !closed {
+            jpegs.setObject(jpeg, forKey: key, cost: jpeg.length)
+            fetched.insert(wallpaper.id)
+        }
         return image
     }
 
