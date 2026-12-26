@@ -10,6 +10,8 @@ final class WallhavenFeed {
     private(set) var meta: Wallhaven.Page.Meta?
     private(set) var searching = false
     private(set) var error: String?
+    /// What these results keep in memory; every new search starts with nothing.
+    @ObservationIgnored private(set) var thumbnails = WallhavenThumbnails()
     /// Bumped by every new search, so a late page from an older one is dropped.
     private var generation = 0
 
@@ -38,6 +40,8 @@ final class WallhavenFeed {
         } else {
             results = []
             meta = nil
+            thumbnails.close()
+            thumbnails = WallhavenThumbnails()
         }
         generation += 1
         let mine = generation, page = (meta?.current_page ?? 0) + 1, seed = meta?.seed
@@ -59,12 +63,97 @@ final class WallhavenFeed {
                 // Pages can overlap when new pictures arrive between requests.
                 let known = Set(results.map(\.id))
                 results += page.data.filter { !known.contains($0.id) }
+                thumbnails.results = results
                 meta = page.meta
                 if results.isEmpty { error = "No pictures found. Try other words or turn off the display size filter." }
             case .failure(let failure):
                 error = failure.localizedDescription
             }
         }
+    }
+}
+
+/// The thumbnails one result list keeps, so scrolling back neither fetches nor waits. A new search,
+/// turning Wallhaven off, and closing the window or page (the grid) all empty it.
+@MainActor
+final class WallhavenThumbnails {
+    private typealias Drawn = [(id: String, image: NSImage)]
+    /// Downloaded JPEGs by wallhaven id; 12 MB is about 350.
+    private let jpegs = NSCache<NSString, NSData>()
+    /// Pictures just off screen, about 1 MB each, newest at the end: of tiles that left last, and of neighbors drawn ahead.
+    private var left: Drawn = [], ahead: Drawn = []
+    private var inView: Set<String> = [], drawing: Set<String> = []
+    /// Every tile whose thumbnail has arrived, also after it outgrew `jpegs`.
+    private var fetched: Set<String> = []
+    /// Tiles leave after a new search or a closing window has emptied this: nothing of theirs is kept.
+    private var closed = false
+    /// All results in order, which tells a tile's neighbors.
+    var results: [Wallhaven.Wallpaper] = []
+
+    init() { jpegs.totalCostLimit = 12_000_000 }
+
+    func open() { closed = false }
+    func close() {
+        closed = true
+        jpegs.removeAllObjects()
+        fetched = []
+        left = []
+        ahead = []
+    }
+
+    /// A tile comes into view: its picture, if it is still here.
+    func enter(_ id: String) -> NSImage? {
+        inView.insert(id)
+        defer {
+            left.removeAll { $0.id == id }
+            ahead.removeAll { $0.id == id }
+        }
+        return (left + ahead).first { $0.id == id }?.image
+    }
+    func leave(_ id: String, _ image: NSImage?) {
+        inView.remove(id)
+        guard !closed, let image else { return }
+        left.append((id, image))
+        left.removeFirst(max(0, left.count - inView.count / 2))
+    }
+
+    /// The tile's picture, drawn from the kept JPEG or a new download.
+    func picture(_ wallpaper: Wallhaven.Wallpaper, large: Bool) async -> NSImage? {
+        let key = wallpaper.id as NSString
+        if let jpeg = jpegs.object(forKey: key) { return await draw(jpeg as Data, large: large) }
+        guard let data = try? await Wallhaven.thumbnailData(wallpaper, large: large),
+              let image = await draw(data, large: large) else { return nil }
+        // An exact-size copy: the downloaded Data can hold far more than its length.
+        let jpeg = data.withUnsafeBytes { NSData(bytes: $0.baseAddress, length: $0.count) }
+        if !closed {
+            jpegs.setObject(jpeg, forKey: key, cost: jpeg.length)
+            fetched.insert(wallpaper.id)
+        }
+        return image
+    }
+
+    /// Draws the neighbors of a tile in view, nearest first, so they come into view with their pictures.
+    /// Fetches only those fetched before that outgrew `jpegs`: tiles flung past were never seen, and may never be.
+    func drawAhead(of wallpaper: Wallhaven.Wallpaper, large: Bool) async {
+        guard let index = results.firstIndex(of: wallpaper) else { return }
+        for near in (1...max(1, inView.count / 2)).flatMap({ [index - $0, index + $0] }) where results.indices.contains(near) {
+            let id = results[near].id
+            guard !Task.isCancelled else { return }
+            guard !inView.contains(id), !drawing.contains(id), !(left + ahead).contains(where: { $0.id == id }),
+                  fetched.contains(id) else { continue }
+            drawing.insert(id)
+            let image = await picture(results[near], large: large)
+            drawing.remove(id)
+            guard !closed, !inView.contains(id), let image else { continue }
+            ahead.append((id, image))
+            ahead.removeFirst(max(0, ahead.count - inView.count))
+        }
+    }
+
+    private func draw(_ jpeg: Data, large: Bool) async -> NSImage? {
+        guard let file = try? await Wallhaven.drawable(jpeg) else { return nil }
+        defer { try? FileManager.default.removeItem(at: file) } // drawn: nothing left on disk
+        return await loadThumbnail(file, size: large ? 240 : 168, cancels: true)
     }
 }
 
@@ -125,7 +214,7 @@ private struct WallhavenResults: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    WallhavenGrid(results: feed.results, large: true) { feed.search(more: true) }
+                    WallhavenGrid(results: feed.results, thumbnails: feed.thumbnails, large: true) { feed.search(more: true) }
                     if feed.searching {
                         ProgressView().controlSize(.small)
                     }
@@ -147,35 +236,66 @@ private struct WallhavenResults: View {
 /// last tile comes into view. `large` tiles (the browser window) use wallhaven's larger thumbnails.
 struct WallhavenGrid: View {
     let results: [Wallhaven.Wallpaper]
+    let thumbnails: WallhavenThumbnails
     let large: Bool
     let columns: [GridItem]
     var reachedEnd: (() -> Void)?
     @Environment(AppState.self) private var state
 
-    init(results: [Wallhaven.Wallpaper], large: Bool = false, columns: [GridItem]? = nil,
-         reachedEnd: (() -> Void)? = nil) {
+    init(results: [Wallhaven.Wallpaper], thumbnails: WallhavenThumbnails, large: Bool = false,
+         columns: [GridItem]? = nil, reachedEnd: (() -> Void)? = nil) {
         self.results = results
+        self.thumbnails = thumbnails
         self.large = large
         self.columns = columns ?? [GridItem(.adaptive(minimum: large ? 220 : 160), spacing: 10)]
         self.reachedEnd = reachedEnd
     }
 
     var body: some View {
+        let last = results.last?.id // not the list itself: every tile ever shown would hold on to its own copy
         LazyVGrid(columns: columns, spacing: 10) {
             ForEach(results) { wallpaper in
-                WallhavenTile(wallpaper: wallpaper, saved: state.isSaved(wallpaper), large: large)
-                    .onAppear { if wallpaper.id == results.last?.id { reachedEnd?() } }
+                WallhavenTile(wallpaper: wallpaper, saved: state.isSaved(wallpaper), large: large, thumbnails: thumbnails)
+                    .onAppear { if wallpaper.id == last { reachedEnd?() } }
             }
         }
+        // SwiftUI keeps a closed window's views, and the feed with them.
+        .onAppear { thumbnails.open() }
+        .onDisappear { thumbnails.close() }
     }
+}
+
+/// A tile's drawn picture, shown in a layer SwiftUI knows nothing about. The grid keeps every tile it ever
+/// showed, and once SwiftUI has been given a picture, a hidden tile can hold on to it.
+@MainActor
+private final class DrawnThumbnail {
+    var image: NSImage? { didSet { view?.layer?.contents = image } }
+    weak var view: NSView?
+}
+
+private struct DrawnThumbnailView: NSViewRepresentable {
+    let thumbnail: DrawnThumbnail
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.layer = CALayer()
+        view.wantsLayer = true
+        view.layer?.contentsGravity = .resizeAspectFill
+        view.layer?.actions = ["contents": NSNull()] // appears at once, no fade
+        view.layer?.contents = thumbnail.image
+        thumbnail.view = view
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 private struct WallhavenTile: View {
     let wallpaper: Wallhaven.Wallpaper
     let saved: Bool
     let large: Bool
+    let thumbnails: WallhavenThumbnails
     @Environment(AppState.self) private var state
-    @State private var thumbnail: NSImage?
+    @State private var thumbnail = DrawnThumbnail()
     @State private var previewing = false
 
     var body: some View {
@@ -185,11 +305,7 @@ private struct WallhavenTile: View {
                 // can't push the tile wider than its column.
                 Theme.tile
                     .frame(maxWidth: .infinity).frame(height: large ? 150 : 90)
-                    .overlay {
-                        if let thumbnail {
-                            Image(nsImage: thumbnail).resizable().aspectRatio(contentMode: .fill)
-                        }
-                    }
+                    .overlay { DrawnThumbnailView(thumbnail: thumbnail).allowsHitTesting(false) }
                     .clipped()
 
                 HStack {
@@ -207,13 +323,27 @@ private struct WallhavenTile: View {
         .buttonStyle(.plain)
         .help(saved ? "In your wallpapers folder" : "Preview")
         // A popover, not a sheet: it closes when you click anywhere outside it.
-        .popover(isPresented: $previewing, arrowEdge: .bottom) {
-            WallhavenPreview(wallpaper: wallpaper, image: thumbnail).environment(state)
+        // Attached only while open: one on every tile doubled the work of scrolling through new pages.
+        .background {
+            if previewing {
+                Color.clear.popover(isPresented: $previewing, arrowEdge: .bottom) {
+                    WallhavenPreview(wallpaper: wallpaper, image: thumbnail.image).environment(state)
+                }
+            }
         }
+        .onAppear { if let image = thumbnails.enter(wallpaper.id) { thumbnail.image = image } }
         .task(id: wallpaper.id) {
-            guard let file = try? await Wallhaven.thumbnail(wallpaper, large: large) else { return }
-            thumbnail = await loadThumbnail(file, size: large ? 240 : 168)
-            try? FileManager.default.removeItem(at: file) // drawn: nothing left on disk
+            if thumbnail.image == nil {
+                let image = await thumbnails.picture(wallpaper, large: large)
+                // Scrolled away or closed meanwhile: nothing would let go of the picture again.
+                guard !Task.isCancelled else { return }
+                thumbnail.image = image
+            }
+            await thumbnails.drawAhead(of: wallpaper, large: large)
+        }
+        .onDisappear {
+            thumbnails.leave(wallpaper.id, thumbnail.image)
+            thumbnail.image = nil
         }
     }
 }

@@ -248,7 +248,7 @@ private struct WallhavenStrip: View {
         VStack(alignment: .leading, spacing: 12) {
             if !feed.results.isEmpty {
                 SectionLabel(text: "Top this month").padding(.horizontal, 4)
-                WallhavenGrid(results: Array(feed.results.prefix(10)),
+                WallhavenGrid(results: Array(feed.results.prefix(10)), thumbnails: feed.thumbnails,
                               columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5))
             } else if feed.searching {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
@@ -340,11 +340,17 @@ private struct WallhavenConsent: View {
 /// A small thumbnail, made by QuickLook in its own process: the image file comes from a folder
 /// any app can write to, and decoding it here would put a crafted image inside Spacesuit,
 /// which holds the Accessibility permission.
-func loadThumbnail(_ url: URL, size: CGFloat = 168) async -> NSImage? {
-    guard url.isFileURL else { return nil }
+/// `cancels`: give up when the task is cancelled. QuickLook draws a few at a time, so Wallhaven tiles
+/// scrolled past must not keep the visible ones waiting.
+func loadThumbnail(_ url: URL, size: CGFloat = 168, cancels: Bool = false) async -> NSImage? {
+    guard url.isFileURL, !(cancels && Task.isCancelled) else { return nil }
     let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: size, height: size),
                                                scale: 2, representationTypes: .thumbnail)
-    return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+    return await withTaskCancellationHandler {
+        try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+    } onCancel: {
+        if cancels { QLThumbnailGenerator.shared.cancel(request) }
+    }
 }
 
 extension VisorPane {
