@@ -485,7 +485,20 @@ final class Comms {
 
     private var isScreenLocked = false
     private var isSleeping = false
-    private var isIdlePaused = false
+    private var isIdlePaused = false {
+        didSet {
+            guard isIdlePaused != oldValue else { return }
+            stopWatchingMouse?()
+            stopWatchingMouse = nil
+            // Battery Saver waits for the mic, not for the user.
+            guard isIdlePaused, idlePauseMode == .userActivity else { return }
+            stopWatchingMouse = watchMouse? { [weak self] in self?.evaluateIdleState(userIdleSeconds: 0) }
+        }
+    }
+    /// Calls back once, on the next mouse event, unless the closure it returns is called first.
+    /// Set only with `integratesWithSystem`; without it the idle timer alone notices the user is back.
+    @ObservationIgnored var watchMouse: ((@escaping @MainActor () -> Void) -> () -> Void)?
+    @ObservationIgnored private var stopWatchingMouse: (() -> Void)?
     private var idlePauseReason = "Idle"
     private var lastExternalMicActivityDate = Date()
     private var pendingMicIdleRelease = false
@@ -503,7 +516,7 @@ final class Comms {
     private var wasBlockedByHID = false
 
     /// - Parameter integratesWithSystem: Pass `false` in tests to skip sleep/lock observers,
-    ///   and the idle timer.
+    ///   the idle timer and the mouse monitor.
     /// - Parameter hidRefreshInterval: Minimum time between IORegistry lookups of HID device names.
     init(
         hardware: BluetoothAudioHardwareProviding = CoreAudioBluetoothHardware.shared,
@@ -606,6 +619,7 @@ final class Comms {
         if integratesWithSystem {
             installLifecycleObservers()
             startIdleTimer()
+            watchMouse = Self.onNextMouseEvent
         }
 
         // The first scan's results engage automatically if Comms was left on.
@@ -1627,6 +1641,24 @@ final class Comms {
         }
         timer.tolerance = 5.0
         idleTimer = timer
+    }
+
+    /// Mouse only: watching keys needs a permission. A return by keyboard waits for the idle timer.
+    private static func onNextMouseEvent(_ body: @escaping @MainActor () -> Void) -> () -> Void {
+        var monitor: Any?
+        let stop = {
+            if let installed = monitor { NSEvent.removeMonitor(installed) }
+            monitor = nil
+        }
+        monitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel]
+        ) { _ in
+            MainActor.assumeIsolated {
+                stop()
+                body()
+            }
+        }
+        return stop
     }
 
     private func checkUserIdle() {
