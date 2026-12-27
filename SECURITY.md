@@ -3,6 +3,8 @@
 Spacesuit runs with Accessibility permission and edits macOS's wallpaper settings file, so security bugs
 matter. Thank you for reporting them responsibly.
 
+[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) says what Spacesuit protects against and what it doesn't.
+
 ## Reporting a vulnerability
 
 Do not open a public issue. Report it privately through GitHub:

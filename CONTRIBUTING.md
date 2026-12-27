@@ -38,6 +38,8 @@ mcp/                spacesuit-mcp, the stdio MCP helper. Its MCPWire.swift is a 
                     Sources/Tools/MCP/MCPWire.swift, which the app and the helper share
 tests/              plain-assert tests; tests/main.swift lists them all
 scripts/            build.sh, make-icon.sh
+docs/               what Spacesuit is for (PRODUCT.md), how it looks (DESIGN.md), what it protects
+                    against (THREAT_MODEL.md)
 ```
 
 ## Making a change
@@ -50,7 +52,7 @@ scripts/            build.sh, make-icon.sh
 5. For UI changes, run `scripts/build.sh --snapshot` and open `build/Snapshot.app`. It renders every
    page in light and dark mode to PNGs (set `SPACESUIT_SNAPSHOT_DIR` to choose the folder), without
    touching your keys or wallpaper. Attach the relevant PNGs to your pull request.
-6. Open a pull request and describe what changed and why.
+6. Open a pull request and describe what changed and why. GitHub runs the tests and a build on macOS 26.
 
 ### Rules that the build checks
 
