@@ -96,14 +96,13 @@ enum Snapshot {
         // from another tool's page, then quickly another result back on the first page, then faded.
         steps.append { state.appearance = "light"; state.pane = .jetpack }
         steps.append { state.reveal("Shuffle order", in: .visor) }
-        steps.append { expectTint(true, capture(window(), to: dir.appendingPathComponent("reveal-other-page.png"))) }
+        steps.append { expectTint(capture(window(), to: dir.appendingPathComponent("reveal-other-page.png"))) }
         steps.append { state.reveal("Stay on empty desktops", in: .jetpack) }
         steps.append { capture(window(), to: dir.appendingPathComponent("reveal-quick-second.png")) }
-        steps.append {}
-        steps.append {}
-        steps.append {}
-        steps.append {}
-        steps.append { expectTint(false, capture(window(), to: dir.appendingPathComponent("reveal-faded.png"))) }
+        // The fade starts 1.6 s after the search result was picked, later while other windows cover this one.
+        for _ in 0..<8 { steps.append {} }
+        // Not a capture: cacheDisplay still draws the tint after its fade, when the screen no longer shows it.
+        steps.append { if state.highlight != nil { fail("reveal: search highlight did not fade") } }
         steps.append {
             for (image, name) in [(MenuBarIcon.lit, "menubar-icon"), (MenuBarIcon.unlit, "menubar-icon-off"),
                                   (MenuBarIcon.belowHighStereo, "menubar-icon-below-high-stereo")] {
@@ -170,12 +169,10 @@ enum Snapshot {
         return rep
     }
 
-    /// Fails the run when the search tint is missing (or still there after its fade), so a
-    /// regression like the withAnimation one in AppState.reveal is caught without looking.
-    private static func expectTint(_ expected: Bool, _ rep: NSBitmapImageRep?) {
-        guard let rep, hasSearchTint(rep) == expected else {
-            return fail("reveal: search highlight \(expected ? "not drawn" : "did not fade")")
-        }
+    /// Fails the run when the search tint is missing, so a regression like the withAnimation one
+    /// in AppState.reveal is caught without looking.
+    private static func expectTint(_ rep: NSBitmapImageRep?) {
+        guard let rep, hasSearchTint(rep) else { return fail("reveal: search highlight not drawn") }
     }
 
     // Accent at 14% over the light window background, as measured in a capture (sRGB).
