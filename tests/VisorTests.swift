@@ -322,6 +322,7 @@ func test_next_uses_only_approved_pictures_with_unchanged_contents() {
     check(change(visor).hasPrefix("No approved pictures"), "pictures, none approved")
 
     visor.approve([b, d])
+    drain(visor) // next() may run before all are approved
     check([change(visor), change(visor), change(visor)] == ["b.jpg", "d.jpg", "b.jpg"], "by name past the unapproved one, wrapping around")
     visor.shuffle = true
     check([change(visor), change(visor), change(visor)] == ["d.jpg", "b.jpg", "d.jpg"], "shuffle never repeats while another is approved")
@@ -335,8 +336,10 @@ func test_next_uses_only_approved_pictures_with_unchanged_contents() {
 
     // The current picture stops being approved, then goes away.
     visor.approve([picture("b.jpg", in: folder, extra: " new")])
+    drain(visor)
     check(change(visor) == "b.jpg", "the new b can be approved")
     visor.approve([picture("a.jpg", in: folder), c])
+    drain(visor)
     _ = picture("b.jpg", in: folder, extra: " swapped")
     check(change(visor) == "c.jpg", "goes on by name, not back to the first, when current is no longer approved")
     check([change(visor), change(visor), change(visor)] == ["d.jpg", "a.jpg", "c.jpg"], "then as usual, without b")

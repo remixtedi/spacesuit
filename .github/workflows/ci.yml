@@ -19,6 +19,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # Finished MCP helpers, about 4.5 minutes each to build. scripts/build.sh names them by a hash of all
+      # that goes into one and ignores the rest, so restoring an old one (restore-keys) is safe.
+      - id: xcode
+        run: echo "build=$(xcodebuild -version | awk '/Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/spacesuit-build
+          key: mcp-helper-${{ steps.xcode.outputs.build }}-${{ hashFiles('mcp/**', 'scripts/build.sh') }}
+          restore-keys: mcp-helper-
       - run: scripts/build.sh --test
       # The tests don't compile Sources/App. No certificate here, so this one is signed ad-hoc.
       - run: scripts/build.sh
