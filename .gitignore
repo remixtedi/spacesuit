@@ -17,6 +17,3 @@ xcuserdata/
 
 # Local Claude Code settings
 .claude/settings.local.json
-
-# Internal design notes
-docs/

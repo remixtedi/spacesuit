@@ -203,6 +203,7 @@ Sources/App/        SwiftUI: menu bar, settings window, panes, theme
 Sources/Tools/      tool logic, no UI (compiled into the tests too)
 mcp/                spacesuit-mcp, the MCP helper (SwiftPM; shares Sources/Tools/MCP/MCPWire.swift)
 tests/              plain-assert tests, run by scripts/build.sh --test
+docs/               product and design principles, threat model
 ```
 
 ## Contributing
